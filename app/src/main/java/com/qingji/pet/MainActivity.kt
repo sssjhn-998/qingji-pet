@@ -105,8 +105,8 @@ class MainActivity : ComponentActivity() {
     private var aiKind by mutableStateOf(AiBridgeFactory.LOCAL)
     private var showActions by mutableStateOf(false)
     private var checkingUpdate by mutableStateOf(false)
-    private var updateStatusText by mutableStateOf("已连接 GitHub 仓库 ${UpdateConfig.REPO_FULL_NAME}")
-    private var updateDownloadUrl by mutableStateOf<String?>(null)
+    private var updateStatusText by mutableStateOf("打开软件自动检测更新（国内多节点加速）")
+    private var availableUpdate by mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null)
 
     private val notifyPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
         aiKind = prefs.aiBridgeKind
         showActions = intent?.getBooleanExtra(EXTRA_SHOW_ACTIONS, false) == true
         refreshStatus()
+        // 打开软件自动静默检测新版本
+        checkRemoteUpdate(silent = true)
         setContent {
             Column(
                 modifier = Modifier
@@ -172,6 +174,64 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Spacer(Modifier.height(14.dp))
+
+                // ---- 若检测到新版本，顶部展示 Apple 风格升级横幅 ----
+                availableUpdate?.let { upd ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFFEAF3FF))
+                            .border(0.75.dp, IosBlue.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                    ) {
+                        Text(
+                            text = "发现新版本 v${upd.latestVersion}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = IosBlue,
+                        )
+                        if (upd.releaseNotes.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = upd.releaseNotes,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = IosLabelPrimary,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { AppUpdater.openUrl(this@MainActivity, upd.chinaDownloadUrl) },
+                                shape = RoundedCornerShape(11.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IosBlue,
+                                    contentColor = Color.White,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp),
+                            ) {
+                                Text("国内高速下载", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = { AppUpdater.openUrl(this@MainActivity, upd.directDownloadUrl) },
+                                shape = RoundedCornerShape(11.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IosCardBg,
+                                    contentColor = IosBlue,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp),
+                            ) {
+                                Text("GitHub 直连", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
 
                 // ---- 第一组：权限与保活 ----
                 IosSectionTitle("权限与保活")
@@ -461,7 +521,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.width(10.dp))
                         Button(
-                            onClick = { checkRemoteUpdate() },
+                            onClick = { checkRemoteUpdate(silent = false) },
                             enabled = !checkingUpdate,
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -480,17 +540,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    updateDownloadUrl?.let { url ->
+                    availableUpdate?.let { upd ->
                         IosDivider()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { AppUpdater.openUrl(this@MainActivity, url) }
+                                .clickable { AppUpdater.openUrl(this@MainActivity, upd.chinaDownloadUrl) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
                             Text(
-                                text = "发现新版本，点此前去下载安装包",
+                                text = "发现新版本 v${upd.latestVersion}，点此国内高速下载",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = IosBlue,
@@ -582,31 +642,38 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, "宠物已停止", Toast.LENGTH_SHORT).show()
     }
 
-    private fun checkRemoteUpdate() {
+    private fun checkRemoteUpdate(silent: Boolean = false) {
         if (checkingUpdate) return
         checkingUpdate = true
-        updateStatusText = "正在连接 GitHub Releases 检查..."
+        if (!silent) {
+            updateStatusText = "正在检测更新（国内 CDN + GitHub）..."
+        }
         lifecycleScope.launch {
             when (val res = AppUpdater.check(this@MainActivity)) {
                 is UpdateCheckResult.UpToDate -> {
-                    updateDownloadUrl = null
-                    updateStatusText = "已是最新版本（v${res.latestVersion}）"
-                    Toast.makeText(this@MainActivity, "当前已是最新版本", Toast.LENGTH_SHORT).show()
+                    availableUpdate = null
+                    updateStatusText = "已是最新版本（v${res.latestVersion}）· 启动自动检测"
+                    if (!silent) {
+                        Toast.makeText(this@MainActivity, "当前已是最新版本 v${res.latestVersion}", Toast.LENGTH_SHORT).show()
+                    }
                 }
                 is UpdateCheckResult.UpdateAvailable -> {
-                    updateDownloadUrl = res.apkDownloadUrl ?: res.releasePageUrl
-                    updateStatusText = "发现新版本 v${res.latestVersion}，可点击下方下载"
+                    availableUpdate = res
+                    updateStatusText = "发现新版本 v${res.latestVersion}，支持国内高速下载"
                     Toast.makeText(this@MainActivity, "发现新版本 v${res.latestVersion}", Toast.LENGTH_LONG).show()
                 }
                 is UpdateCheckResult.NoReleaseYet -> {
-                    updateDownloadUrl = null
+                    availableUpdate = null
                     updateStatusText = "仓库暂未发布 Release（接口已就绪）"
-                    Toast.makeText(this@MainActivity, "远程升级接口已就绪，仓库暂未发版", Toast.LENGTH_SHORT).show()
+                    if (!silent) {
+                        Toast.makeText(this@MainActivity, "远程升级接口已就绪，仓库暂未发版", Toast.LENGTH_SHORT).show()
+                    }
                 }
                 is UpdateCheckResult.Error -> {
-                    updateDownloadUrl = null
-                    updateStatusText = res.message
-                    Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_SHORT).show()
+                    if (!silent) {
+                        updateStatusText = res.message
+                        Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             checkingUpdate = false
