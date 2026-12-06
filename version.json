@@ -1,7 +1,7 @@
 {
-  "versionCode": 9,
-  "versionName": "1.0.8",
-  "releaseNotes": "轻记宠物 v1.0.8（14 套实绘逐帧满编版）：全部 14 套 Muse 风格场景动作（待机呼吸、打招呼、开心、工作打字、玩手机、思考、提醒待办、庆祝完成、睡觉打盹、伸懒腰、喝水、害羞捂脸、走路、疲惫）均已升级为 32~40 帧双向光流透明 WebP 逐帧序列，零局部放大、零贴纸特效，新增 LRU 内存缓存保护后台轻量运行！",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.8/qingji-pet-v1.0.8.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.8/qingji-pet-v1.0.8.apk"
+  "versionCode": 10,
+  "versionName": "1.0.9",
+  "releaseNotes": "轻记宠物 v1.0.9（Veo 3.1 电影级零重影升级版）：待机呼吸、打招呼、工作打字、开心捧手机、睡觉打盹 5 套核心动作升级为 Google Flow Veo 3.1 原生 16fps 绿幕抠像透明序列（每套 127 帧无缝循环），彻底消除重影与卡顿，丝滑如真活物！",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.9/qingji-pet-v1.0.9.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.9/qingji-pet-v1.0.9.apk"
 }

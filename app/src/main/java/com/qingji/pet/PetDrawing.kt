@@ -59,8 +59,8 @@ import kotlin.math.sin
 private const val TWO_PI = (2.0 * PI).toFloat()
 
 private class FrameAssetCache(private val context: Context) {
-    // 最多同时缓存最近 3 套动作帧序列（~35MB），兼顾 60fps 零卡顿与低内存保活
-    private val maxCachedActions = 3
+    // 最多同时缓存最近 2 套动作帧序列（当前动作 + 切换过渡旧动作），确保 127 帧 16fps 丝滑且后台低内存
+    private val maxCachedActions = 2
     private val actionFrames = LinkedHashMap<PetActionType, List<Bitmap>>(4, 0.75f, true)
     private val fallbackIdle by lazy { decodeAndRefineResource(context, R.drawable.panda_idle) }
     private val fallbackHappy by lazy { decodeAndRefineResource(context, R.drawable.panda_happy) }

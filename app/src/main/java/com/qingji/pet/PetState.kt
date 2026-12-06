@@ -21,25 +21,25 @@ enum class PetActionType(
         label = "待机呼吸",
         scene = "日常安静陪伴",
         baseMood = PetMood.IDLE,
-        cycleDurationMs = 5200,
+        cycleDurationMs = 8000,
     ),
     GREETING(
         label = "打招呼",
         scene = "启动唤醒 / 问好",
         baseMood = PetMood.IDLE,
-        cycleDurationMs = 3200,
+        cycleDurationMs = 8000,
     ),
     HAPPY(
         label = "开心",
         scene = "夸奖反馈 / 愉快聊天",
         baseMood = PetMood.HAPPY,
-        cycleDurationMs = 3400,
+        cycleDurationMs = 8000,
     ),
     TYPING(
         label = "工作打字",
         scene = "工作专注 / 处理事项",
         baseMood = PetMood.IDLE,
-        cycleDurationMs = 4000,
+        cycleDurationMs = 8000,
     ),
     PHONE_PLAY(
         label = "玩手机",
@@ -69,7 +69,7 @@ enum class PetActionType(
         label = "睡觉打盹",
         scene = "久未互动 / 午休夜间",
         baseMood = PetMood.SLEEPING,
-        cycleDurationMs = 4400,
+        cycleDurationMs = 8000,
     ),
     STRETCH(
         label = "伸懒腰",
