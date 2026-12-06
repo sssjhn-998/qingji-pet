@@ -115,13 +115,7 @@ private enum class MainTab(val title: String, val navLabel: String, val subtitle
     AI("AI 与指令", "指令", "离线日程理解 · 大模型接入"),
 }
 
-private val VEO_CORE_ACTIONS = setOf(
-    PetActionType.IDLE_BREATHE,
-    PetActionType.GREETING,
-    PetActionType.HAPPY,
-    PetActionType.TYPING,
-    PetActionType.SLEEPING,
-)
+private val VEO_CORE_ACTIONS = PetActionType.entries.toSet()
 
 /**
  * Apple iOS 极简风格主界面：
