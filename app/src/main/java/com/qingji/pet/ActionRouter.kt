@@ -1,6 +1,8 @@
 package com.qingji.pet
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -63,6 +65,14 @@ object ActionRouter {
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 action.extras.forEach { (k, v) -> launch.putExtra(k, v) }
+                // 若是新建待办并携带了内容，顺带写入剪贴板作为兜底（在目标 App 未适配外部 Intent 时也可直接粘贴）
+                val todoText = action.extras["text"]?.trim()
+                if (action.actionId == "qingji_new" && !todoText.isNullOrBlank()) {
+                    try {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("qingji_todo", todoText))
+                    } catch (_: Exception) {}
+                }
                 try {
                     context.startActivity(launch)
                     return true

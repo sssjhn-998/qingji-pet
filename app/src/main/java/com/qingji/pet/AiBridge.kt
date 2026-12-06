@@ -2,17 +2,11 @@ package com.qingji.pet
 
 /**
  * ============================================================
- * AI 指令接口（本次重点架构）
+ * AI 指令接口（三层分离核心架构）
  * ------------------------------------------------------------
  * 悬浮窗只做一件事：把用户输入的文字交给 [AiBridge.handleCommand]，
  * 拿到 [PetAction] 后交给 [ActionRouter.route] 执行。
  * 悬浮窗和路由代码永远不需要知道“这句话是怎么理解的”。
- *
- * 以后接真正的 LLM 时：
- *  1. 新建一个类实现 AiBridge（见下面的 RemoteAiBridge 骨架），
- *     在里面调你的 LLM API，把模型返回解析成 PetAction；
- *  2. 在 MainActivity 的设置里把桥切换成它；
- *  3. 不用改 PetFloatingService、ActionRouter、actions.json 的结构。
  * ============================================================
  */
 interface AiBridge {
@@ -21,9 +15,8 @@ interface AiBridge {
 }
 
 /**
- * 本地规则版（当前默认实现）：关键词匹配，不联网、不调任何 API。
- * 规则全部来自 actions.json 的 keywords 字段 + 几个内置规则，
- * 所以加新软件时改 JSON 就能生效，不用改这段代码。
+ * 本地规则版（当前默认实现）：关键词匹配 + 自然语言意图与内容提取，不联网。
+ * 例如：“帮我创建一个下午3点开会的代办” -> actionId=qingji_new, extras={screen=new, text=下午3点开会}
  */
 class LocalRuleAiBridge(
     private val repository: ActionRepository,
@@ -33,52 +26,117 @@ class LocalRuleAiBridge(
         val input = text.trim()
         if (input.isEmpty()) return null
 
-        // 1) 先按 actions.json 里的 keywords 匹配
-        repository.findByKeyword(input)?.let { return it }
+        // 1) 优先识别“创建/新建/提醒/记一下”类意图（避免“创建...代办”被误判成“查看今日清单”）
+        val isCreateTodoIntent =
+            "创建" in input || "新建" in input || "新增" in input ||
+                "记一" in input || "提醒" in input || "加个" in input ||
+                "添加" in input || "帮我记" in input
+        if (isCreateTodoIntent) {
+            val base = repository.findById("qingji_new")
+                ?: PetAction("qingji_new", "新建提醒", "com.qingji.todo")
+            val payload = extractTodoPayload(input)
+            return base.copy(
+                extras = base.extras + mapOf(
+                    "screen" to "new",
+                    "text" to payload,
+                    "query" to payload,
+                    "raw_text" to input,
+                ),
+            )
+        }
 
-        // 2) 内置规则（与 JSON 互补）
-        val lower = input.lowercase()
+        // 2) 按 actions.json 里的 keywords 匹配，并补齐提取后的 query/text 参数
+        repository.findByKeyword(input)?.let { matched ->
+            return enrichActionExtras(matched, input)
+        }
+
+        // 3) 内置兜底规则（兼容“代办”常见错别字等）
         return when {
-            "新建" in input || "新增" in input || "记一" in input || "提醒" in input ->
-                repository.findById("qingji_new")
-                    ?.copy(extras = mapOf("text" to input))
-            "待办" in input || "清单" in input || "今天" in input && ("有" in input || "看" in input) ->
+            "待办" in input || "代办" in input || "清单" in input || ("今天" in input && ("有" in input || "看" in input)) ->
                 repository.findById("qingji_today")
             "微信" in input || "发微信" in input ->
                 repository.findById("wechat")
             "支付" in input || "支付宝" in input || "付钱" in input ->
                 repository.findById("alipay")
-            "导航" in input || "去" in input && ("哪" in input || "怎么走" in input) ->
-                repository.findById("map_navi")
-                    ?.copy(extras = mapOf("query" to input))
+            "导航" in input || ("去" in input && ("哪" in input || "怎么走" in input)) ->
+                repository.findById("map_navi")?.let { enrichActionExtras(it, input) }
             "搜索" in input || "搜" in input || "查" in input ->
-                repository.findById("browser_search")
-                    ?.copy(extras = mapOf("query" to input))
+                repository.findById("browser_search")?.let { enrichActionExtras(it, input) }
             else -> null
         }
+    }
+
+    private fun enrichActionExtras(action: PetAction, input: String): PetAction {
+        return when (action.actionId) {
+            "qingji_new" -> {
+                val payload = extractTodoPayload(input)
+                action.copy(
+                    extras = action.extras + mapOf(
+                        "screen" to "new",
+                        "text" to payload,
+                        "query" to payload,
+                        "raw_text" to input,
+                    ),
+                )
+            }
+            "map_navi" -> {
+                val dest = extractQuery(input, listOf("帮我导航去", "导航去", "导航到", "导航", "怎么走", "去哪"))
+                action.copy(extras = action.extras + mapOf("query" to dest))
+            }
+            "browser_search" -> {
+                val q = extractQuery(input, listOf("帮我搜一下", "帮我搜索", "帮我查一下", "搜一下", "查一下", "搜索", "搜", "查"))
+                action.copy(extras = action.extras + mapOf("query" to q))
+            }
+            else -> action
+        }
+    }
+
+    private fun extractTodoPayload(input: String): String {
+        var s = input.trim()
+        val prefixes = listOf(
+            "请帮我", "帮我", "麻烦帮我", "麻烦", "请",
+            "创建一个", "新建一个", "添加一个", "加一个", "加个",
+            "创建", "新建提醒", "新建", "新增", "记一下", "提醒我", "提醒",
+        )
+        var changed = true
+        while (changed) {
+            changed = false
+            for (p in prefixes) {
+                if (s.startsWith(p)) {
+                    s = s.removePrefix(p).trim()
+                    changed = true
+                }
+            }
+        }
+        val suffixes = listOf("的待办事项", "的代办事项", "的待办", "的代办", "的提醒", "待办", "代办", "提醒")
+        for (suf in suffixes) {
+            if (s.endsWith(suf) && s.length > suf.length) {
+                s = s.removeSuffix(suf).trim()
+            }
+        }
+        return s.ifBlank { input }
+    }
+
+    private fun extractQuery(input: String, prefixes: List<String>): String {
+        var s = input.trim()
+        for (p in prefixes) {
+            if (s.startsWith(p)) {
+                s = s.removePrefix(p).trim()
+                break
+            }
+        }
+        return s.ifBlank { input }
     }
 }
 
 /**
  * 远程 AI 版（预留空实现，以后接 LLM 时填这里）。
- *
- * TODO(接 AI 时):
- *  - 在这里调 LLM API（例如 POST 到你的后端 / 直连模型服务），
- *    prompt 里把 actions.json 的动作表（actionId、title、keywords）
- *    一起发给模型，让模型只返回其中某一个 actionId + 参数，
- *    不要让模型自由编造包名或 deepLink。
- *  - 返回前必须校验：actionId 必须在 actions.json 里存在，
- *    targetPackage 必须在 ActionRepository 白名单里，否则返回 null。
- *  - 网络失败 / 超时 / 模型返回非法时返回 null，调用方会提示
- *    “没听懂，试试‘新建提醒’”，并可自动降级到 LocalRuleAiBridge。
- *  - API Key 不要写进代码，放后端或加密存储，不要提交到 Git。
  */
 class RemoteAiBridge(
     @Suppress("unused") private val apiBaseUrl: String = "",
     @Suppress("unused") private val repository: ActionRepository? = null,
 ) : AiBridge {
     override fun handleCommand(text: String): PetAction? {
-        // TODO: 接入 LLM API 后实现，见上方注释。现在返回 null 表示“未接通”。
         return null
     }
 }
