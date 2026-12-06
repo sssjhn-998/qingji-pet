@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +107,9 @@ class MainActivity : ComponentActivity() {
     private var batteryOk by mutableStateOf(false)
     private var petRunning by mutableStateOf(false)
     private var aiKind by mutableStateOf(AiBridgeFactory.LOCAL)
+    private var llmBaseUrl by mutableStateOf("")
+    private var llmModel by mutableStateOf("")
+    private var llmApiKey by mutableStateOf("")
     private var showActions by mutableStateOf(false)
     private var checkingUpdate by mutableStateOf(false)
     private var updateStatusText by mutableStateOf("打开软件自动检测更新（国内多节点加速）")
@@ -118,6 +125,9 @@ class MainActivity : ComponentActivity() {
         repository = ActionRepository(this)
         petSize = prefs.petSizeDp
         aiKind = prefs.aiBridgeKind
+        llmBaseUrl = prefs.llmBaseUrl
+        llmModel = prefs.llmModel
+        llmApiKey = prefs.llmApiKey
         showActions = intent?.getBooleanExtra(EXTRA_SHOW_ACTIONS, false) == true
         refreshStatus()
         // 打开软件自动静默检测新版本
@@ -404,7 +414,7 @@ class MainActivity : ComponentActivity() {
 
                 Spacer(Modifier.height(20.dp))
 
-                // ---- 第三组：AI 指令桥（iOS Segmented Control）----
+                // ---- 第三组：AI 指令桥（智能本地 / 大模型 AI）----
                 IosSectionTitle("AI 指令桥")
                 IosCard {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -416,36 +426,133 @@ class MainActivity : ComponentActivity() {
                                 .padding(3.dp),
                         ) {
                             IosSegmentItem(
-                                label = "本地规则",
+                                label = "智能本地",
                                 selected = aiKind == AiBridgeFactory.LOCAL,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     aiKind = AiBridgeFactory.LOCAL
                                     prefs.aiBridgeKind = aiKind
-                                    Toast.makeText(this@MainActivity, "已切换到本地规则版", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@MainActivity, "已切换到智能本地模式", Toast.LENGTH_SHORT).show()
                                 },
                             )
                             IosSegmentItem(
-                                label = "远程 AI（预留）",
+                                label = "大模型 AI",
                                 selected = aiKind == AiBridgeFactory.REMOTE,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     aiKind = AiBridgeFactory.REMOTE
                                     prefs.aiBridgeKind = aiKind
-                                    Toast.makeText(this@MainActivity, "远程 AI 为预留接口，见 README", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(this@MainActivity, "已切换到大模型 AI 模式", Toast.LENGTH_SHORT).show()
                                 },
                             )
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = if (aiKind == AiBridgeFactory.LOCAL) {
-                                "当前使用本地关键词匹配，不联网、零延迟。"
-                            } else {
-                                "远程 LLM 预留空实现，接入后可理解自然语言并路由至白名单软件。"
-                            },
-                            fontSize = 12.sp,
-                            color = IosLabelSecondary,
-                        )
+                        if (aiKind == AiBridgeFactory.LOCAL) {
+                            Text(
+                                text = "零延迟离线理解：直接说“明天早上9点开会”“打开微信”“几点了”即可智能识别。",
+                                fontSize = 12.sp,
+                                color = IosLabelSecondary,
+                            )
+                        } else {
+                            Text(
+                                text = "支持 OpenAI 兼容协议（DeepSeek / 通义千问 / Kimi / 智谱 GLM），点下方预设可一键填入：",
+                                fontSize = 12.sp,
+                                color = IosLabelSecondary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                listOf(
+                                    Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+                                    Triple("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+                                    Triple("Kimi", "https://api.moonshot.cn/v1", "moonshot-v1-8k"),
+                                    Triple("智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
+                                ).forEach { (name, url, model) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(IosGroupedBg)
+                                            .clickable {
+                                                llmBaseUrl = url
+                                                llmModel = model
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = IosLabelPrimary)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            val fieldColors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = IosBlue,
+                                unfocusedBorderColor = IosSeparator,
+                                focusedContainerColor = IosGroupedBg.copy(alpha = 0.55f),
+                                unfocusedContainerColor = IosGroupedBg.copy(alpha = 0.55f),
+                                focusedTextColor = IosLabelPrimary,
+                                unfocusedTextColor = IosLabelPrimary,
+                            )
+                            OutlinedTextField(
+                                value = llmBaseUrl,
+                                onValueChange = { llmBaseUrl = it },
+                                label = { Text("API Base URL", fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = llmModel,
+                                onValueChange = { llmModel = it },
+                                label = { Text("模型名称（Model）", fontSize = 12.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = llmApiKey,
+                                onValueChange = { llmApiKey = it },
+                                label = { Text("API Key（仅存本机）", fontSize = 12.sp) },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    prefs.llmBaseUrl = llmBaseUrl
+                                    prefs.llmModel = llmModel
+                                    prefs.llmApiKey = llmApiKey
+                                    prefs.aiBridgeKind = AiBridgeFactory.REMOTE
+                                    Toast.makeText(this@MainActivity, "大模型配置已保存并立即生效", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = IosBlue,
+                                    contentColor = Color.White,
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp),
+                            ) {
+                                Text("保存大模型配置", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "安全说明：密钥仅保存在本机，未填密钥或断网时自动降级为智能本地规则；大模型只能调用白名单软件。",
+                                fontSize = 11.sp,
+                                color = IosLabelSecondary,
+                            )
+                        }
                     }
                 }
 

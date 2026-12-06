@@ -1,7 +1,7 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "releaseNotes": "轻记宠物 v1.0.1 重磅升级：引入 Live2D 级 2.5D 骨骼网格实时形变引擎（头部 3D 球面转头/点头、左右耳独立抖动、真实闭眼眨眼、双爪交替敲键盘、蓬松大尾巴独立波浪摆动、胸腹局部呼吸），不再只是晃动的静态图片！",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.1/qingji-pet-v1.0.1.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.1/qingji-pet-v1.0.1.apk"
+  "versionCode": 3,
+  "versionName": "1.0.2",
+  "releaseNotes": "轻记宠物 v1.0.2 智力大升级：支持接入大模型 AI（DeepSeek / 通义千问 / Kimi / 智谱 GLM 等 OpenAI 兼容协议，支持自然聊天与白名单意图路由）；离线本地规则也大幅增强，直接说“明天早上9点开会”即可秒懂并记下日程！",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.2/qingji-pet-v1.0.2.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.2/qingji-pet-v1.0.2.apk"
 }

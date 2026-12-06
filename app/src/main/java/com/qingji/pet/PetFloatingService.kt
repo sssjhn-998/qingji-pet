@@ -113,7 +113,6 @@ class PetFloatingService : Service() {
     private var isDragging = false
     private lateinit var prefs: PetPrefs
     private lateinit var repository: ActionRepository
-    private lateinit var aiBridge: AiBridge
 
     private var uiState by mutableStateOf(PetUiState())
     private var lastInteractMillis = System.currentTimeMillis()
@@ -136,7 +135,6 @@ class PetFloatingService : Service() {
         prefs = PetPrefs(this)
         petSizeDp = prefs.petSizeDp
         repository = ActionRepository(this)
-        aiBridge = AiBridgeFactory.create(prefs.aiBridgeKind, repository)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         startForeground(NOTIFICATION_ID, buildNotification())
         startIdleLoop()
@@ -397,23 +395,26 @@ class PetFloatingService : Service() {
         if (input.isEmpty()) return
         poke()
         patrolJob?.cancel()
+        val isLlm = prefs.aiBridgeKind == AiBridgeFactory.REMOTE && prefs.llmApiKey.isNotBlank()
         uiState = uiState.copy(
             showCommandPanel = false,
             actionPose = PetActionPose.THINKING,
-            bubbleText = "让我想想...",
+            bubbleText = if (isLlm) "团团正在思考..." else "让我想想...",
         )
         updateFocusable(false)
 
         scope.launch {
-            delay(320)
-            val action = aiBridge.handleCommand(input)
+            if (!isLlm) delay(240)
+            val bridge = AiBridgeFactory.create(prefs, repository)
+            val response = bridge.handleCommand(input)
+            val action = response.action
             if (action == null) {
                 uiState = uiState.copy(
                     actionPose = PetActionPose.NORMAL,
-                    bubbleText = "没听懂，试试“创建下午3点开会待办”或“看看待办”",
+                    bubbleText = response.reply ?: "没听懂，可以说“明天早上9点开会”或接入大模型 AI～",
                 )
                 beHappy(2)
-                delay(3200)
+                delay(4000)
                 uiState = uiState.copy(bubbleText = null)
                 return@launch
             }
@@ -421,6 +422,7 @@ class PetFloatingService : Service() {
             val extractedTodo = action.extras["text"]?.takeIf { it.isNotBlank() }
             val reply = when {
                 !ok -> "打不开「${action.title}」"
+                !response.reply.isNullOrBlank() -> response.reply
                 action.actionId == "qingji_new" && extractedTodo != null ->
                     "已打开轻记待办，并复制「$extractedTodo」"
                 else -> "好嘞，正在打开「${action.title}」"
@@ -430,7 +432,7 @@ class PetFloatingService : Service() {
                 bubbleText = reply,
             )
             beHappy(2)
-            delay(3500)
+            delay(3800)
             uiState = uiState.copy(bubbleText = null)
         }
     }
