@@ -59,30 +59,31 @@ import kotlin.math.sin
 private const val TWO_PI = (2.0 * PI).toFloat()
 
 private class FrameAssetCache(private val context: Context) {
-    private val actionFrames = mutableMapOf<PetActionType, List<Bitmap>>()
+    // 最多同时缓存最近 3 套动作帧序列（~35MB），兼顾 60fps 零卡顿与低内存保活
+    private val maxCachedActions = 3
+    private val actionFrames = LinkedHashMap<PetActionType, List<Bitmap>>(4, 0.75f, true)
     private val fallbackIdle by lazy { decodeAndRefineResource(context, R.drawable.panda_idle) }
     private val fallbackHappy by lazy { decodeAndRefineResource(context, R.drawable.panda_happy) }
     private val fallbackSleep by lazy { decodeAndRefineResource(context, R.drawable.panda_sleeping) }
 
     fun framesFor(action: PetActionType): List<Bitmap> {
-        return actionFrames.getOrPut(action) {
-            val loaded = loadAssetsFolder(action.name.lowercase(Locale.ROOT))
-            if (loaded.isNotEmpty()) {
-                loaded
-            } else {
-                // 若该动作尚未补齐独立帧序列：IDLE 类动作优先复用真实绘制的待机呼吸帧序列，其余回退三态原图
-                when (action.baseMood) {
-                    PetMood.IDLE -> {
-                        val idleSeq = if (action != PetActionType.IDLE_BREATHE) {
-                            framesFor(PetActionType.IDLE_BREATHE)
-                        } else emptyList()
-                        idleSeq.ifEmpty { listOfNotNull(fallbackIdle) }
-                    }
-                    PetMood.HAPPY -> listOfNotNull(fallbackHappy)
-                    PetMood.SLEEPING -> listOfNotNull(fallbackSleep)
-                }
+        actionFrames[action]?.let { return it }
+        val loaded = loadAssetsFolder(action.name.lowercase(Locale.ROOT))
+        val result = if (loaded.isNotEmpty()) {
+            loaded
+        } else {
+            when (action.baseMood) {
+                PetMood.IDLE -> listOfNotNull(fallbackIdle)
+                PetMood.HAPPY -> listOfNotNull(fallbackHappy)
+                PetMood.SLEEPING -> listOfNotNull(fallbackSleep)
             }
         }
+        actionFrames[action] = result
+        while (actionFrames.size > maxCachedActions) {
+            val eldestKey = actionFrames.keys.firstOrNull() ?: break
+            actionFrames.remove(eldestKey)
+        }
+        return result
     }
 
     private fun loadAssetsFolder(folderName: String): List<Bitmap> {
