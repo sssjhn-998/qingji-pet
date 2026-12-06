@@ -1,0 +1,93 @@
+[
+  {
+    "actionId": "qingji_new",
+    "deepLink": null,
+    "extras": {
+      "screen": "new"
+    },
+    "fallback": "TOAST_AND_STORE",
+    "keywords": [
+      "新建提醒",
+      "新建",
+      "记一下",
+      "提醒我",
+      "加个提醒"
+    ],
+    "targetPackage": "com.qingji.todo",
+    "title": "新建提醒"
+  },
+  {
+    "actionId": "qingji_today",
+    "deepLink": null,
+    "extras": {
+      "screen": "today"
+    },
+    "fallback": "TOAST_AND_STORE",
+    "keywords": [
+      "今日清单",
+      "今天的待办",
+      "待办",
+      "清单",
+      "看看待办"
+    ],
+    "targetPackage": "com.qingji.todo",
+    "title": "今日清单"
+  },
+  {
+    "actionId": "wechat",
+    "deepLink": null,
+    "extras": {},
+    "fallback": "TOAST_AND_STORE",
+    "keywords": [
+      "打开微信",
+      "微信",
+      "发微信"
+    ],
+    "targetPackage": "com.tencent.mm",
+    "title": "打开微信"
+  },
+  {
+    "actionId": "alipay",
+    "deepLink": null,
+    "extras": {},
+    "fallback": "TOAST_AND_STORE",
+    "keywords": [
+      "打开支付宝",
+      "支付宝",
+      "付钱",
+      "付款"
+    ],
+    "targetPackage": "com.eg.android.AlipayGphone",
+    "title": "打开支付宝"
+  },
+  {
+    "actionId": "map_navi",
+    "deepLink": "amapuri://route/plan/?dname={query}&dev=0&t=0",
+    "extras": {
+      "query": ""
+    },
+    "fallback": "TOAST_AND_STORE",
+    "keywords": [
+      "导航",
+      "怎么走",
+      "去哪"
+    ],
+    "targetPackage": "com.autonavi.minimap",
+    "title": "地图导航"
+  },
+  {
+    "actionId": "browser_search",
+    "deepLink": "https://www.baidu.com/s?wd={query}",
+    "extras": {
+      "query": ""
+    },
+    "fallback": "TOAST_AND_WEB_SEARCH",
+    "keywords": [
+      "搜索",
+      "搜一下",
+      "查一下"
+    ],
+    "targetPackage": "com.android.chrome",
+    "title": "浏览器搜索"
+  }
+]
