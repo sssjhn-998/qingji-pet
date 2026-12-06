@@ -1,29 +1,117 @@
 package com.qingji.pet
 
-/** 宠物心情 / 状态。绘制层只认这个枚举，换动物时保持枚举不变即可。 */
+/**
+ * 红熊猫三态底图分类（形象、围兜、笔记本、手机道具均保持不变）：
+ * - IDLE：坐在笔记本后
+ * - HAPPY：双爪捧手机
+ * - SLEEPING：团身盖尾睡觉（笔记本合上）
+ */
 enum class PetMood { IDLE, HAPPY, SLEEPING }
 
-/** 生动自主动作姿态（类似 Muse 桌宠：敲键盘、左右巡逻张望、思考、自然待机）。 */
-enum class PetActionPose { NORMAL, TYPING, PATROL, THINKING }
+/**
+ * 14 套 Muse（Jolly）风格真实小动作，每个动作独立无缝循环，并匹配具体使用场景。
+ */
+enum class PetActionType(
+    val label: String,
+    val scene: String,
+    val baseMood: PetMood,
+    val cycleDurationMs: Int,
+) {
+    IDLE_BREATHE(
+        label = "待机呼吸",
+        scene = "日常安静陪伴",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 5200,
+    ),
+    GREETING(
+        label = "打招呼",
+        scene = "启动唤醒 / 问好",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3200,
+    ),
+    HAPPY(
+        label = "开心",
+        scene = "夸奖反馈 / 愉快聊天",
+        baseMood = PetMood.HAPPY,
+        cycleDurationMs = 3400,
+    ),
+    TYPING(
+        label = "工作打字",
+        scene = "工作专注 / 处理事项",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 4000,
+    ),
+    PHONE_PLAY(
+        label = "玩手机",
+        scene = "休闲放松 / 刷消息",
+        baseMood = PetMood.HAPPY,
+        cycleDurationMs = 3800,
+    ),
+    THINKING(
+        label = "思考",
+        scene = "AI 思考 / 解析指令",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 4200,
+    ),
+    REMIND_TODO(
+        label = "提醒待办",
+        scene = "轻记待办 / 日程提醒",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3400,
+    ),
+    CELEBRATE(
+        label = "庆祝完成",
+        scene = "任务完成 / 执行成功",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3200,
+    ),
+    SLEEPING(
+        label = "睡觉打盹",
+        scene = "久未互动 / 午休夜间",
+        baseMood = PetMood.SLEEPING,
+        cycleDurationMs = 4400,
+    ),
+    STRETCH(
+        label = "伸懒腰",
+        scene = "睡醒唤醒 / 舒展身体",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3800,
+    ),
+    DRINK_WATER(
+        label = "喝水",
+        scene = "久坐关怀 / 喝水提醒",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 4200,
+    ),
+    SHY_COVER(
+        label = "害羞捂脸",
+        scene = "被夸可爱 / 亲密互动",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3800,
+    ),
+    WALKING(
+        label = "走路",
+        scene = "原地散步 / 活动筋骨",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 3200,
+    ),
+    TIRED(
+        label = "疲惫",
+        scene = "深夜陪伴 / 久坐提醒",
+        baseMood = PetMood.IDLE,
+        cycleDurationMs = 4600,
+    ),
+}
 
-/** 悬浮窗宠物的运行时状态（由 PetFloatingService 维护）。 */
+/** 悬浮窗与预览室共用的宠物运行时状态。 */
 data class PetUiState(
-    val mood: PetMood = PetMood.IDLE,
-    /** 当前自主小动作（仅在待机/清醒时生效） */
-    val actionPose: PetActionPose = PetActionPose.NORMAL,
-    /** 巡逻/张望方向：-1f 向左，0f 居中，+1f 向右 */
-    val patrolDir: Float = 0f,
-    /** 0f=睁眼，1f=闭眼（眨眼动画用） */
-    val blink: Float = 0f,
-    /** 耳朵/手臂摆动相位 0..1 */
-    val wiggle: Float = 0f,
-    /** 原地小碎步偏移（-1..1），待机时偶尔走两步用 */
-    val stepOffset: Float = 0f,
-    /** 开心跳跃高度 0..1 */
-    val jump: Float = 0f,
+    /** 当前激活的 14 选 1 场景动作（切换时由 PetDrawing 做 0.75s 平滑渐变） */
+    val action: PetActionType = PetActionType.IDLE_BREATHE,
     /** 拖动时的水平倾斜方向（-1..1），用于 3D 弹性微倾 */
     val dragTilt: Float = 0f,
     val bubbleText: String? = null,
     val showCommandPanel: Boolean = false,
     val showMenu: Boolean = false,
-)
+) {
+    val mood: PetMood get() = action.baseMood
+}

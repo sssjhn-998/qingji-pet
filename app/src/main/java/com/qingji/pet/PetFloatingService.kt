@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -69,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 // Apple 极简悬浮面板色板
 private val OverlayGlassWhite = Color(0xF5FFFFFF)
@@ -83,20 +85,24 @@ private val OverlayTextSecondary = Color(0xFF8E8E93)
 /**
  * 悬浮窗宠物服务（ForegroundService + WindowManager TYPE_APPLICATION_OVERLAY）。
  *
- * 交互（以 AI 指令入口为核心）：
- *  - 拖动：任意位置拖动，随方向 3D 弹性微倾；松手平滑吸附左右边缘（8dp 边距）
- *  - 单击：弹出 Apple 极简指令面板（文字入口 + 横滑快捷动作 chips），走 AiBridge -> ActionRouter
- *  - 双击：打开轻记待办（com.qingji.todo，未安装则 Toast + 引导商店）
- *  - 长按：iOS 风格上下文菜单（换表情 / 变大变小 / 隐藏 1 小时 / 指令设置 / 退出）
- * 待机：60/120fps 丝滑立体呼吸与眨眼，超过 30 秒不动自动打盹（闭眼 + 60fps 飘 zZ）。
+ * 14 套 Muse 风格场景动作自动调度（全程 0.70~0.85s 平滑渐变，绝无瞬移与硬切）：
+ *  - 启动宠物：打招呼（GREETING）-> 待机呼吸（IDLE_BREATHE）
+ *  - 睡醒唤醒：伸懒腰（STRETCH）-> 待机呼吸
+ *  - AI 思考中：思考（THINKING）
+ *  - 新建/查看待办：提醒待办（REMIND_TODO）
+ *  - 指令完成：庆祝完成（CELEBRATE）
+ *  - 日常自主慢节奏轮换：待机呼吸 / 工作打字 / 玩手机 / 走路 / 喝水（深夜偏疲惫）
+ *  - 35 秒无交互：平滑进入睡觉打盹（SLEEPING）
  */
 class PetFloatingService : Service() {
 
     companion object {
         const val ACTION_STOP_PET = "com.qingji.pet.ACTION_STOP_PET"
+        const val ACTION_PLAY_POSE = "com.qingji.pet.ACTION_PLAY_POSE"
+        const val EXTRA_POSE_NAME = "pose_name"
         const val CHANNEL_ID = "pet_channel"
         const val NOTIFICATION_ID = 1001
-        private const val IDLE_TO_SLEEP_MS = 30_000L
+        private const val IDLE_TO_SLEEP_MS = 35_000L
 
         @Volatile
         var isRunning: Boolean = false
@@ -109,25 +115,16 @@ class PetFloatingService : Service() {
     private var lifecycleOwner: ServiceLifecycleOwner? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var snapJob: Job? = null
-    private var patrolJob: Job? = null
+    private var actionHoldUntilMillis = 0L
     private var isDragging = false
     private lateinit var prefs: PetPrefs
     private lateinit var repository: ActionRepository
 
-    private var uiState by mutableStateOf(PetUiState())
+    private var uiState by mutableStateOf(PetUiState(action = PetActionType.GREETING))
     private var lastInteractMillis = System.currentTimeMillis()
-    private var happyUntilMillis = 0L
     private var petSizeDp by mutableStateOf(110)
     private var windowX = 100
     private var windowY = 400
-
-    private val bubblePhrases = listOf(
-        "你好呀，我是红熊猫团团～",
-        "记得多喝温水哦",
-        "要不要看看今天的待办？",
-        "点我一下，可以帮你打开软件",
-        "今天也要开开心心的",
-    )
 
     override fun onCreate() {
         super.onCreate()
@@ -137,7 +134,9 @@ class PetFloatingService : Service() {
         repository = ActionRepository(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         startForeground(NOTIFICATION_ID, buildNotification())
-        startIdleLoop()
+        // 刚出来时先自然打一个招呼，再平滑进入待机呼吸
+        playSceneAction(PetActionType.GREETING, durationMs = 3_400L)
+        startAutonomousLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -146,6 +145,13 @@ class PetFloatingService : Service() {
             return START_NOT_STICKY
         }
         if (overlayView == null) showOverlay()
+        if (intent?.action == ACTION_PLAY_POSE) {
+            val poseName = intent.getStringExtra(EXTRA_POSE_NAME)
+            val target = PetActionType.entries.firstOrNull { it.name == poseName }
+            if (target != null) {
+                playSceneAction(target, durationMs = (target.cycleDurationMs * 2L).coerceAtLeast(6_000L))
+            }
+        }
         return START_STICKY
     }
 
@@ -154,7 +160,6 @@ class PetFloatingService : Service() {
     override fun onDestroy() {
         isRunning = false
         snapJob?.cancel()
-        patrolJob?.cancel()
         overlayView?.let { try { windowManager.removeView(it) } catch (_: Exception) {} }
         overlayView = null
         lifecycleOwner?.handleDestroy()
@@ -197,111 +202,101 @@ class PetFloatingService : Service() {
             .build()
     }
 
-    // ---------- 自主生动行为循环（敲键盘 / 左右巡逻轻移 / 眨眼 / 30 秒打盹）----------
+    // ---------- 自主场景动作调度（全程慢节奏平滑切换，绝无瞬移与硬切）----------
 
-    private fun startIdleLoop() {
+    private fun startAutonomousLoop() {
         scope.launch {
-            var nextActionAt = System.currentTimeMillis() + 3_500L
-            var poseCycle = 0
+            var nextAutoSwitchAt = System.currentTimeMillis() + 9_500L
+            var autoStep = 0
             while (true) {
-                delay(180)
+                delay(250)
                 val now = System.currentTimeMillis()
+                val busy = isDragging || uiState.showCommandPanel || uiState.showMenu
+                if (busy) continue
+
+                // 1) 正在播放显式场景动作（如打招呼、伸懒腰、思考、提醒待办、庆祝）时保持稳定
+                if (now < actionHoldUntilMillis) continue
+
+                // 2) 超过 35 秒无交互，平滑过渡进入睡觉/打盹
                 val idleFor = now - lastInteractMillis
-                val sleeping = idleFor > IDLE_TO_SLEEP_MS && !uiState.showCommandPanel && !uiState.showMenu && !isDragging
-                val happy = now < happyUntilMillis
-                // 眨眼触发：每 ~4 秒轻眨一次（PetDrawing 内平滑插值）
-                val blinkCycle = (now / 120) % 34
-                val blink = if (blinkCycle == 0L) 1f else 0f
-
-                val targetMood = when {
-                    sleeping -> PetMood.SLEEPING
-                    happy -> PetMood.HAPPY
-                    else -> PetMood.IDLE
-                }
-
-                // 清醒且空闲时，每 6~8 秒自动在“敲键盘办公 / 左右巡逻踱步 / 惬意待机”之间切换
-                if (targetMood == PetMood.IDLE && !isDragging && !uiState.showCommandPanel && !uiState.showMenu && now >= nextActionAt) {
-                    poseCycle = (poseCycle + 1) % 3
-                    when (poseCycle) {
-                        1 -> {
-                            patrolJob?.cancel()
-                            uiState = uiState.copy(actionPose = PetActionPose.TYPING, patrolDir = 0f)
-                            nextActionAt = now + 7_000L
-                        }
-                        2 -> {
-                            startGentlePatrol()
-                            nextActionAt = now + 6_500L
-                        }
-                        else -> {
-                            patrolJob?.cancel()
-                            uiState = uiState.copy(actionPose = PetActionPose.NORMAL, patrolDir = 0f)
-                            nextActionAt = now + 5_500L
-                        }
+                if (idleFor > IDLE_TO_SLEEP_MS) {
+                    if (uiState.action != PetActionType.SLEEPING) {
+                        uiState = uiState.copy(action = PetActionType.SLEEPING)
                     }
+                    continue
                 }
 
-                if (targetMood != PetMood.IDLE) {
-                    patrolJob?.cancel()
-                }
-
-                if (uiState.mood != targetMood || uiState.blink != blink) {
-                    uiState = uiState.copy(
-                        mood = targetMood,
-                        blink = blink,
-                        jump = if (happy) 0.6f else 0f,
-                        actionPose = if (targetMood == PetMood.IDLE) uiState.actionPose else PetActionPose.NORMAL,
-                    )
+                // 3) 显式动作结束后回到待机呼吸，再按慢节奏轮换日常自然小动作
+                if (now >= nextAutoSwitchAt) {
+                    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    val isLateNight = hour >= 22 || hour < 6
+                    val schedule = if (isLateNight) {
+                        listOf(
+                            PetActionType.IDLE_BREATHE,
+                            PetActionType.TIRED,
+                            PetActionType.IDLE_BREATHE,
+                            PetActionType.DRINK_WATER,
+                            PetActionType.TIRED,
+                        )
+                    } else {
+                        listOf(
+                            PetActionType.IDLE_BREATHE,
+                            PetActionType.TYPING,
+                            PetActionType.IDLE_BREATHE,
+                            PetActionType.PHONE_PLAY,
+                            PetActionType.IDLE_BREATHE,
+                            PetActionType.WALKING,
+                            PetActionType.DRINK_WATER,
+                        )
+                    }
+                    val nextAction = schedule[autoStep % schedule.size]
+                    autoStep++
+                    uiState = uiState.copy(action = nextAction)
+                    // 每个自主动作完整走完 2 个自然循环，再温和切回待机
+                    nextAutoSwitchAt = now + (nextAction.cycleDurationMs * 2L).coerceIn(7_500L, 11_000L)
                 }
             }
         }
     }
 
-    /** 像 Muse 桌宠一样，在当前边缘附近丝滑左右踱步一小段、好奇张望后再回到原位。 */
-    private fun startGentlePatrol() {
-        if (overlayView == null || isDragging || uiState.showCommandPanel || uiState.showMenu) return
-        patrolJob?.cancel()
-        patrolJob = scope.launch {
-            val width = resources.displayMetrics.widthPixels
-            val petPx = dpToPx(petSizeDp + 8)
-            val marginPx = dpToPx(8)
-            val homeX = windowX
-            // 若靠右侧则向左踱步，靠左侧则向右踱步，避免移出屏幕
-            val dir = if (homeX + petPx / 2 > width / 2) -1f else 1f
-            val distancePx = dpToPx(42)
-            val targetX = (homeX + (dir * distancePx).toInt()).coerceIn(marginPx, (width - petPx - marginPx).coerceAtLeast(marginPx))
-
-            uiState = uiState.copy(actionPose = PetActionPose.PATROL, patrolDir = dir)
-            animateWindowX(homeX, targetX, steps = 22)
-            delay(1100)
-            // 好奇反方向回头看一眼再走回原位
-            uiState = uiState.copy(actionPose = PetActionPose.PATROL, patrolDir = -dir)
-            animateWindowX(windowX, homeX, steps = 22)
-            uiState = uiState.copy(actionPose = PetActionPose.NORMAL, patrolDir = 0f)
-        }
-    }
-
-    private suspend fun animateWindowX(fromX: Int, toX: Int, steps: Int) {
-        for (i in 1..steps) {
-            if (isDragging || uiState.showCommandPanel || uiState.showMenu) return
-            val t = i.toFloat() / steps
-            val eased = t * t * (3f - 2f * t) // smoothstep
-            windowX = (fromX + (toX - fromX) * eased).toInt()
-            params.x = windowX
-            overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
-            delay(16)
-        }
-    }
-
-    private fun poke() {
+    /** 触发一个带场景时长的平滑动作（持续期间不被自主循环打断）。 */
+    private fun playSceneAction(action: PetActionType, durationMs: Long) {
         lastInteractMillis = System.currentTimeMillis()
-        if (uiState.mood == PetMood.SLEEPING) {
-            uiState = uiState.copy(mood = PetMood.IDLE)
+        actionHoldUntilMillis = System.currentTimeMillis() + durationMs
+        if (uiState.action != action) {
+            uiState = uiState.copy(action = action)
         }
     }
 
-    private fun beHappy(seconds: Int = 2) {
-        poke()
-        happyUntilMillis = System.currentTimeMillis() + seconds * 1000L
+    /** 互动唤醒：如果正在睡觉，先温柔伸个懒腰再坐好；否则刷新活跃时间。 */
+    private fun wakeIfSleeping(): Boolean {
+        val wasSleeping = uiState.action == PetActionType.SLEEPING
+        lastInteractMillis = System.currentTimeMillis()
+        if (wasSleeping) {
+            playSceneAction(PetActionType.STRETCH, durationMs = PetActionType.STRETCH.cycleDurationMs.toLong())
+        }
+        return wasSleeping
+    }
+
+    /** 根据用户输入文字与执行结果，智能匹配最贴合的场景动作。 */
+    private fun matchSceneAction(input: String, actionId: String?): PetActionType {
+        return when {
+            actionId == "qingji_new" || actionId == "qingji_today" -> PetActionType.REMIND_TODO
+            "你好" in input || "哈喽" in input || "早安" in input || "在吗" in input -> PetActionType.GREETING
+            "喝水" in input || "口渴" in input || "倒水" in input -> PetActionType.DRINK_WATER
+            "可爱" in input || "好萌" in input || "害羞" in input || "摸摸" in input -> PetActionType.SHY_COVER
+            "累" in input || "困" in input || "熬夜" in input || "加班" in input -> PetActionType.TIRED
+            "晚安" in input || "睡觉" in input || "打盹" in input -> PetActionType.SLEEPING
+            "伸懒腰" in input || "醒醒" in input -> PetActionType.STRETCH
+            "走路" in input || "散步" in input || "走两步" in input -> PetActionType.WALKING
+            "玩手机" in input || "刷手机" in input -> PetActionType.PHONE_PLAY
+            "打字" in input || "工作" in input || "办公" in input -> PetActionType.TYPING
+            "完成" in input || "搞定" in input || "庆祝" in input -> PetActionType.CELEBRATE
+            "提醒" in input || "待办" in input || "日程" in input -> PetActionType.REMIND_TODO
+            "谢谢" in input || "棒" in input || "开心" in input -> PetActionType.HAPPY
+            actionId != null -> PetActionType.CELEBRATE
+            else -> PetActionType.HAPPY
+        }
     }
 
     // ---------- 悬浮窗 ----------
@@ -359,7 +354,7 @@ class PetFloatingService : Service() {
         overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
     }
 
-    /** 松手后以 60fps 丝滑阻尼贴近左右边缘（保留 8dp 安全边距）。 */
+    /** 松手后基于真实时间做 420ms 缓入缓出平滑贴边（绝无瞬移）。 */
     private fun snapToEdge() {
         val width = resources.displayMetrics.widthPixels
         val marginPx = dpToPx(8)
@@ -368,13 +363,17 @@ class PetFloatingService : Service() {
         val targetX = if (windowX + petPx / 2 < width / 2) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
         snapJob?.cancel()
         snapJob = scope.launch {
-            val steps = 12
-            for (i in 1..steps) {
-                val t = i.toFloat() / steps
-                val eased = 1f - (1f - t) * (1f - t) * (1f - t) // cubic ease-out
+            val durationMs = 420f
+            val startTime = SystemClock.uptimeMillis()
+            while (true) {
+                val elapsed = (SystemClock.uptimeMillis() - startTime).toFloat()
+                val t = (elapsed / durationMs).coerceIn(0f, 1f)
+                // smootherstep 缓入缓出
+                val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
                 windowX = (startX + (targetX - startX) * eased).toInt()
                 params.x = windowX
                 overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
+                if (t >= 1f) break
                 delay(16)
             }
             windowX = targetX
@@ -393,27 +392,28 @@ class PetFloatingService : Service() {
     private fun runCommand(text: String) {
         val input = text.trim()
         if (input.isEmpty()) return
-        poke()
-        patrolJob?.cancel()
+        lastInteractMillis = System.currentTimeMillis()
         val isLlm = prefs.aiBridgeKind == AiBridgeFactory.REMOTE && prefs.llmApiKey.isNotBlank()
+        // 思考场景：托下巴看向斜上方
+        playSceneAction(PetActionType.THINKING, durationMs = 15_000L)
         uiState = uiState.copy(
             showCommandPanel = false,
-            actionPose = PetActionPose.THINKING,
             bubbleText = if (isLlm) "团团正在思考..." else "让我想想...",
         )
         updateFocusable(false)
 
         scope.launch {
-            if (!isLlm) delay(240)
+            if (!isLlm) delay(520)
             val bridge = AiBridgeFactory.create(prefs, repository)
             val response = bridge.handleCommand(input)
             val action = response.action
             if (action == null) {
+                val matchedPose = matchSceneAction(input, null)
+                val holdMs = if (matchedPose == PetActionType.SLEEPING) 10_000L else (matchedPose.cycleDurationMs * 1.4f).toLong()
+                playSceneAction(matchedPose, durationMs = holdMs)
                 uiState = uiState.copy(
-                    actionPose = PetActionPose.NORMAL,
                     bubbleText = response.reply ?: "没听懂，可以说“明天早上9点开会”或接入大模型 AI～",
                 )
-                beHappy(2)
                 delay(4000)
                 uiState = uiState.copy(bubbleText = null)
                 return@launch
@@ -427,25 +427,28 @@ class PetFloatingService : Service() {
                     "已打开轻记待办，并复制「$extractedTodo」"
                 else -> "好嘞，正在打开「${action.title}」"
             }
-            uiState = uiState.copy(
-                actionPose = PetActionPose.NORMAL,
-                bubbleText = reply,
-            )
-            beHappy(2)
+            val resultPose = if (ok) matchSceneAction(input, action.actionId) else PetActionType.TIRED
+            playSceneAction(resultPose, durationMs = (resultPose.cycleDurationMs * 1.3f).toLong())
+            uiState = uiState.copy(bubbleText = reply)
             delay(3800)
             uiState = uiState.copy(bubbleText = null)
         }
     }
 
     private fun runQuickAction(action: PetAction) {
-        poke()
+        lastInteractMillis = System.currentTimeMillis()
         val ok = ActionRouter.route(this, action)
+        val resultPose = when {
+            !ok -> PetActionType.TIRED
+            action.actionId.startsWith("qingji") -> PetActionType.REMIND_TODO
+            else -> PetActionType.CELEBRATE
+        }
+        playSceneAction(resultPose, durationMs = (resultPose.cycleDurationMs * 1.2f).toLong())
         uiState = uiState.copy(
             bubbleText = if (ok) "好嘞，正在打开「${action.title}」" else "打不开「${action.title}」",
             showCommandPanel = false,
         )
         updateFocusable(false)
-        beHappy(2)
         scope.launch {
             delay(3000)
             uiState = uiState.copy(bubbleText = null)
@@ -588,36 +591,58 @@ class PetFloatingService : Service() {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 长按上下文菜单（iOS Context Menu 风格）
+            // 长按上下文菜单（支持直接选择 14 套场景动作）
             if (state.showMenu) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = OverlayGlassWhite,
                     shadowElevation = 14.dp,
                     modifier = Modifier
-                        .width(204.dp)
+                        .width(248.dp)
                         .border(0.5.dp, OverlayBorder, RoundedCornerShape(18.dp)),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        OverlayMenuItem("换个表情 / 动作") {
-                            val nextPose = when (uiState.actionPose) {
-                                PetActionPose.NORMAL -> PetActionPose.TYPING
-                                PetActionPose.TYPING -> PetActionPose.PATROL
-                                else -> PetActionPose.NORMAL
-                            }
-                            uiState = uiState.copy(
-                                showMenu = false,
-                                actionPose = nextPose,
-                                bubbleText = when (nextPose) {
-                                    PetActionPose.TYPING -> "哒哒哒，正在努力敲键盘～"
-                                    PetActionPose.PATROL -> "出来巡逻溜达一圈！"
-                                    else -> bubblePhrases.random()
-                                },
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "切换动作（14 套真实循环）",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = OverlayTextSecondary,
                             )
-                            if (nextPose == PetActionPose.PATROL) {
-                                startGentlePatrol()
-                            } else if (nextPose == PetActionPose.NORMAL) {
-                                beHappy(3)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                PetActionType.entries.forEach { act ->
+                                    val selected = state.action == act
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) OverlayBlue else OverlayChipBg)
+                                            .clickable {
+                                                playSceneAction(act, durationMs = (act.cycleDurationMs * 3L).coerceAtLeast(10_000L))
+                                                uiState = uiState.copy(
+                                                    showMenu = false,
+                                                    bubbleText = "${act.label} · ${act.scene}",
+                                                )
+                                                scope.launch {
+                                                    delay(2600)
+                                                    uiState = uiState.copy(bubbleText = null)
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = act.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (selected) Color.White else OverlayTextPrimary,
+                                        )
+                                    }
+                                }
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
@@ -633,7 +658,7 @@ class PetFloatingService : Service() {
                             stopSelf()
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
-                        OverlayMenuItem("指令设置") {
+                        OverlayMenuItem("指令设置 / 动作预览") {
                             uiState = uiState.copy(showMenu = false)
                             startActivity(Intent(this@PetFloatingService, MainActivity::class.java).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -658,22 +683,21 @@ class PetFloatingService : Service() {
                         detectDragGestures(
                             onDragStart = {
                                 isDragging = true
-                                patrolJob?.cancel()
-                                poke()
+                                wakeIfSleeping()
                             },
                             onDragEnd = {
                                 isDragging = false
-                                uiState = uiState.copy(dragTilt = 0f, actionPose = PetActionPose.NORMAL)
+                                uiState = uiState.copy(dragTilt = 0f)
                                 snapToEdge()
                             },
                             onDragCancel = {
                                 isDragging = false
-                                uiState = uiState.copy(dragTilt = 0f, actionPose = PetActionPose.NORMAL)
+                                uiState = uiState.copy(dragTilt = 0f)
                                 snapToEdge()
                             },
                         ) { change, dragAmount ->
                             change.consume()
-                            val tilt = (dragAmount.x / 18f).coerceIn(-1f, 1f)
+                            val tilt = (dragAmount.x / 20f).coerceIn(-1f, 1f)
                             if (uiState.dragTilt != tilt) {
                                 uiState = uiState.copy(dragTilt = tilt)
                             }
@@ -683,8 +707,10 @@ class PetFloatingService : Service() {
                     .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = {
-                                poke()
-                                beHappy(2)
+                                val woke = wakeIfSleeping()
+                                if (!woke) {
+                                    playSceneAction(PetActionType.GREETING, durationMs = 3_200L)
+                                }
                                 uiState = uiState.copy(
                                     showCommandPanel = true,
                                     showMenu = false,
@@ -693,12 +719,13 @@ class PetFloatingService : Service() {
                                 updateFocusable(true)
                             },
                             onDoubleTap = {
-                                poke()
+                                lastInteractMillis = System.currentTimeMillis()
+                                playSceneAction(PetActionType.REMIND_TODO, durationMs = 3_600L)
                                 val action = repository.findById("qingji_today")
                                     ?: PetAction("qingji_today", "今日清单", "com.qingji.todo")
                                 val ok = ActionRouter.route(this@PetFloatingService, action)
                                 uiState = uiState.copy(
-                                    bubbleText = if (ok) "正在打开轻记待办" else "没有安装轻记待办",
+                                    bubbleText = if (ok) "记得看看今日待办哦～" else "没有安装轻记待办",
                                 )
                                 scope.launch {
                                     delay(3000)
@@ -706,7 +733,7 @@ class PetFloatingService : Service() {
                                 }
                             },
                             onLongPress = {
-                                poke()
+                                wakeIfSleeping()
                                 uiState = uiState.copy(showMenu = true, showCommandPanel = false)
                                 updateFocusable(false)
                             },

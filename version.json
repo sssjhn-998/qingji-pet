@@ -1,7 +1,7 @@
 {
-  "versionCode": 4,
-  "versionName": "1.0.3",
-  "releaseNotes": "轻记宠物 v1.0.3：彻底修复更新检测因 jsDelivr 分支缓存导致的延迟问题（改为国内实时零缓存源优先），包含全部 Live2D 骨骼动效与大模型 AI 接入能力！",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.3/qingji-pet-v1.0.3.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.3/qingji-pet-v1.0.3.apk"
+  "versionCode": 5,
+  "versionName": "1.0.4",
+  "releaseNotes": "轻记宠物 v1.0.4：全新 Muse（Jolly）风格真实骨骼动画引擎！新增 14 套无缝循环场景动作（待机呼吸、打招呼、开心、工作打字、玩手机、思考、提醒待办、庆祝完成、睡觉打盹、伸懒腰、喝水、害羞捂脸、走路、疲惫），0.75~0.85s 丝滑状态过渡，彻底去除闪光贴纸与瞬移，优化边缘融合与脚下柔和投影，并新增主页动作预览室。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.4/qingji-pet-v1.0.4.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.4/qingji-pet-v1.0.4.apk"
 }

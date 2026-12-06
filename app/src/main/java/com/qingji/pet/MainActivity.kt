@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
     private var checkingUpdate by mutableStateOf(false)
     private var updateStatusText by mutableStateOf("打开软件自动检测更新（国内多节点加速）")
     private var availableUpdate by mutableStateOf<UpdateCheckResult.UpdateAvailable?>(null)
+    private var previewAction by mutableStateOf(PetActionType.IDLE_BREATHE)
 
     private val notifyPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -409,6 +411,94 @@ class MainActivity : ComponentActivity() {
                             fontSize = 12.sp,
                             color = IosLabelSecondary,
                         )
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                // ---- 第二点五组：14 套 Muse 风格真实动作预览室 ----
+                IosSectionTitle("动作预览室（14 套真实循环 · 0.75s 平滑过渡）")
+                IosCard {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    ) {
+                        // 模拟柔和雪山自然光背景舞台，方便直接验收融合度、投影与无缝循环
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(188.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(0xFFCDE0F2),
+                                            Color(0xFFE7EFF7),
+                                            Color(0xFFF4F6F9),
+                                        ),
+                                    ),
+                                ),
+                        ) {
+                            PetAvatar(
+                                state = PetUiState(action = previewAction),
+                                size = 156.dp,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = previewAction.label,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = IosLabelPrimary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "场景：${previewAction.scene}",
+                                fontSize = 12.sp,
+                                color = IosLabelSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        val firstRow = PetActionType.entries.take(7)
+                        val secondRow = PetActionType.entries.drop(7)
+                        listOf(firstRow, secondRow).forEachIndexed { rowIndex, rowItems ->
+                            if (rowIndex > 0) Spacer(Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                rowItems.forEach { act ->
+                                    val selected = previewAction == act
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) IosBlue else IosGroupedBg)
+                                            .clickable {
+                                                previewAction = act
+                                                syncPoseToFloating(act)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(
+                                            text = act.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (selected) Color.White else IosLabelPrimary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -747,6 +837,15 @@ class MainActivity : ComponentActivity() {
         stopService(Intent(this, PetFloatingService::class.java))
         petRunning = false
         Toast.makeText(this, "宠物已停止", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun syncPoseToFloating(action: PetActionType) {
+        if (!PetFloatingService.isRunning) return
+        val intent = Intent(this, PetFloatingService::class.java).apply {
+            this.action = PetFloatingService.ACTION_PLAY_POSE
+            putExtra(PetFloatingService.EXTRA_POSE_NAME, action.name)
+        }
+        startService(intent)
     }
 
     private fun checkRemoteUpdate(silent: Boolean = false) {
