@@ -1,7 +1,7 @@
 [
   {
     "actionId": "qingji_new",
-    "deepLink": null,
+    "deepLink": "qingjitodo://new?text={text}",
     "extras": {
       "screen": "new"
     },
@@ -18,7 +18,7 @@
   },
   {
     "actionId": "qingji_today",
-    "deepLink": null,
+    "deepLink": "qingjitodo://today",
     "extras": {
       "screen": "today"
     },

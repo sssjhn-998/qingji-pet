@@ -48,7 +48,7 @@ object ActionRouter {
         if (!link.isNullOrBlank()) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     action.targetPackage.takeIf { it.isNotBlank() }?.let { setPackage(it) }
                     action.extras.forEach { (k, v) -> putExtra(k, v) }
                 }

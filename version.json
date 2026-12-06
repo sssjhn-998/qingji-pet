@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.6",
-  "releaseNotes": "轻记宠物 v1.0.6：升级为纯软件内更新！点击“立即更新”即可在应用内流式下载（多国内高速节点自动容灾 + 实时进度条）并直接拉起系统安装器覆盖安装，再也不跳转浏览器。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.6/qingji-pet-v1.0.6.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.6/qingji-pet-v1.0.6.apk"
+  "versionCode": 8,
+  "versionName": "1.0.7",
+  "releaseNotes": "轻记宠物 v1.0.7：1) 双向光流补帧升级为 40 帧丝滑透明 WebP 循环，彻底告别 PPT 翻页感且零局部放大；2) 改用 qingjitodo:// DeepLink 协议直连轻记待办，无需大模型 AI，说“明天下午三点开会”即可 100% 自动创建待办与提醒（需同步升级轻记待办 v1.5.15）。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.7/qingji-pet-v1.0.7.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.7/qingji-pet-v1.0.7.apk"
 }

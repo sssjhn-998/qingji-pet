@@ -282,10 +282,14 @@ private fun drawActionSequenceFrame(
     val p = ((cycleSec / cycleDurationSec) % 1f + 1f) % 1f
     val fPos = p * frames.size
     val idxA = fPos.toInt() % frames.size
+    // 高帧率（>=16帧，光流补帧序列）直接纯逐帧清晰绘制；低帧率时在帧尾极短柔融
+    if (frames.size >= 16) {
+        paint.alpha = (layerAlpha * 255f).toInt().coerceIn(0, 255)
+        nc.drawBitmap(frames[idxA], null, destRect, paint)
+        return
+    }
     val idxB = (idxA + 1) % frames.size
     val frac = fPos - idxA
-
-    // 帧内前 84% 清晰完整展示当前绘制帧，最后 16% 柔和过渡到下一帧
     val microFade = if (frac > 0.84f) smootherStep(0.84f, 1f, frac) else 0f
 
     if (microFade <= 0.005f) {
