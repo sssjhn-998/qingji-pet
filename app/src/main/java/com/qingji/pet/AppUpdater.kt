@@ -5,19 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 远程升级接口（已预填 GitHub 仓库 + 国内多节点高速容灾）。
- *
- * 以后发版只需：
- *  1. 在 GitHub 发布新 Release（如 v1.0.1）并上传 APK 附件；
- *  2. 同步更新仓库根目录 version.json（可选，不更新也会自动走 GitHub Releases API 兜底）。
- * App 打开时会自动静默检测更新，发现新版本后直接提供“国内高速下载”与“GitHub 直连”。
+ * 远程升级接口（软件内自动检测 + 软件内直连下载 + FileProvider 原地安装，绝不跳转浏览器）。
  */
 object UpdateConfig {
     const val GITHUB_OWNER = "sssjhn-998"
@@ -35,7 +33,13 @@ object UpdateConfig {
         "https://cdn.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
     )
 
-    /** 国内 GitHub Release 加速前缀 */
+    /** 国内 GitHub Release 多节点加速前缀（主节点失败自动切备用节点与直连） */
+    val CHINA_DOWNLOAD_PROXIES = listOf(
+        "https://gh-proxy.com/",
+        "https://ghfast.top/",
+        "https://mirror.ghproxy.com/",
+    )
+
     const val CHINA_DOWNLOAD_PROXY = "https://gh-proxy.com/"
 }
 
@@ -57,7 +61,7 @@ interface UpdateChecker {
 }
 
 /**
- * 默认实现：jsDelivr 国内 CDN 清单 + GitHub Releases API 多源容灾（无需内置任何 Token）。
+ * 默认实现：国内实时清单 + GitHub Releases API 多源容灾（无需内置任何 Token）。
  */
 class GitHubReleaseUpdateChecker(
     private val feedUrls: List<String> = UpdateConfig.FEED_CANDIDATES,
@@ -109,7 +113,6 @@ class GitHubReleaseUpdateChecker(
     }
 
     private fun parseFeed(json: JSONObject, currentVersion: String): UpdateCheckResult? {
-        // 1) version.json 格式（jsDelivr 国内秒开）
         if (json.has("versionName")) {
             val latest = json.optString("versionName").trim().removePrefix("v").removePrefix("V")
             if (latest.isBlank()) return null
@@ -129,7 +132,6 @@ class GitHubReleaseUpdateChecker(
             }
         }
 
-        // 2) GitHub Releases API 格式
         if (json.has("tag_name")) {
             val latest = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
                 .ifBlank { currentVersion }
@@ -200,6 +202,156 @@ object AppUpdater {
 
     suspend fun check(context: Context): UpdateCheckResult {
         return checker.checkForUpdate(getCurrentVersionName(context))
+    }
+
+    /**
+     * 软件内流式下载 APK（多国内代理节点 + GitHub 直连自动容灾，自动处理 302 重定向，校验 APK 头魔数）。
+     */
+    suspend fun downloadApk(
+        context: Context,
+        update: UpdateCheckResult.UpdateAvailable,
+        preferDirect: Boolean = false,
+        onProgress: (progress: Float, downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val candidates = buildCandidateDownloadUrls(update, preferDirect)
+        val dir = File(context.cacheDir, "ota_updates").apply { mkdirs() }
+        val targetFile = File(dir, "qingji-pet-v${update.latestVersion}.apk")
+        val tempFile = File(dir, "qingji-pet-v${update.latestVersion}.apk.part")
+
+        var lastError = "下载失败，请检查网络后重试"
+
+        for (candidate in candidates) {
+            try {
+                if (tempFile.exists()) tempFile.delete()
+                val conn = openFollowingRedirects(candidate, getCurrentVersionName(context))
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        lastError = "下载节点返回 HTTP $code"
+                        continue
+                    }
+                    val total = conn.contentLengthLong
+                    var downloaded = 0L
+                    var lastEmit = 0L
+                    var checkedHeader = false
+                    var validApk = true
+
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                if (!checkedHeader) {
+                                    checkedHeader = true
+                                    // APK 是 ZIP 容器，前两字节必为 'P' 'K'，防止代理返回 HTML 错误页
+                                    if (n < 2 || buf[0] != 0x50.toByte() || buf[1] != 0x4B.toByte()) {
+                                        validApk = false
+                                        break
+                                    }
+                                }
+                                output.write(buf, 0, n)
+                                downloaded += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
+                                    lastEmit = now
+                                    val frac = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(frac, downloaded, total)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!validApk || downloaded < 200_000L) {
+                        tempFile.delete()
+                        lastError = "下载节点返回异常文件，已自动切换备用节点"
+                        continue
+                    }
+
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    withContext(Dispatchers.Main) {
+                        onProgress(1f, downloaded, if (total > 0L) total else downloaded)
+                    }
+                    return@withContext Result.success(targetFile)
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                tempFile.delete()
+                lastError = e.message?.takeIf { it.isNotBlank() } ?: "网络波动，下载中断"
+            }
+        }
+        Result.failure(IllegalStateException(lastError))
+    }
+
+    /** 通过 FileProvider 在软件内直接拉起系统安装器覆盖安装（不跳转浏览器）。 */
+    fun launchApkInstaller(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists()) return false
+        return try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun buildCandidateDownloadUrls(
+        update: UpdateCheckResult.UpdateAvailable,
+        preferDirect: Boolean,
+    ): List<String> {
+        val list = LinkedHashSet<String>()
+        if (preferDirect) {
+            if (update.directDownloadUrl.isNotBlank()) list.add(update.directDownloadUrl)
+            if (update.chinaDownloadUrl.isNotBlank()) list.add(update.chinaDownloadUrl)
+        } else {
+            if (update.chinaDownloadUrl.isNotBlank()) list.add(update.chinaDownloadUrl)
+            if (update.directDownloadUrl.startsWith("https://github.com/")) {
+                UpdateConfig.CHINA_DOWNLOAD_PROXIES.forEach { proxy ->
+                    list.add(proxy + update.directDownloadUrl)
+                }
+            }
+            if (update.directDownloadUrl.isNotBlank()) list.add(update.directDownloadUrl)
+        }
+        return list.toList()
+    }
+
+    private fun openFollowingRedirects(startUrl: String, version: String): HttpURLConnection {
+        var current = startUrl
+        repeat(6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                setRequestProperty("User-Agent", "QingJiPet/$version")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw IllegalStateException("重定向地址为空")
+                current = URL(URL(current), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        throw IllegalStateException("下载重定向次数过多")
     }
 
     fun openUrl(context: Context, url: String) {

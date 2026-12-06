@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.5",
-  "releaseNotes": "轻记宠物 v1.0.5：1) 全面改为纯逐帧图片播放，彻底取消局部放大与网格变形；2) 增强中文数字时间识别（如“明天下午三点开会”）并配合轻记待办 v1.5.14 实现说一句话直接自动创建待办与定时提醒。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.5/qingji-pet-v1.0.5.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.5/qingji-pet-v1.0.5.apk"
+  "versionCode": 7,
+  "versionName": "1.0.6",
+  "releaseNotes": "轻记宠物 v1.0.6：升级为纯软件内更新！点击“立即更新”即可在应用内流式下载（多国内高速节点自动容灾 + 实时进度条）并直接拉起系统安装器覆盖安装，再也不跳转浏览器。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.6/qingji-pet-v1.0.6.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.6/qingji-pet-v1.0.6.apk"
 }
