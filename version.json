@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "releaseNotes": "轻记宠物 v1.0.2 智力大升级：支持接入大模型 AI（DeepSeek / 通义千问 / Kimi / 智谱 GLM 等 OpenAI 兼容协议，支持自然聊天与白名单意图路由）；离线本地规则也大幅增强，直接说“明天早上9点开会”即可秒懂并记下日程！",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.2/qingji-pet-v1.0.2.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.2/qingji-pet-v1.0.2.apk"
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "releaseNotes": "轻记宠物 v1.0.3：彻底修复更新检测因 jsDelivr 分支缓存导致的延迟问题（改为国内实时零缓存源优先），包含全部 Live2D 骨骼动效与大模型 AI 接入能力！",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.3/qingji-pet-v1.0.3.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.3/qingji-pet-v1.0.3.apk"
 }

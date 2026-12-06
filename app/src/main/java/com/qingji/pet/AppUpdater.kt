@@ -27,12 +27,12 @@ object UpdateConfig {
     const val RELEASES_PAGE_URL = "$REPO_URL/releases"
     const val LATEST_RELEASE_API = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
-    /** 国内高速检测清单源（按速度与稳定性排序，依次容灾） */
+    /** 国内实时检测清单源（优先零缓存实时源，再兜底 CDN，彻底解决 jsDelivr 缓存延迟） */
     val FEED_CANDIDATES = listOf(
+        "https://gh-proxy.com/https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/version.json",
+        LATEST_RELEASE_API,
         "https://testingcf.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
         "https://cdn.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
-        "https://fastly.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
-        LATEST_RELEASE_API,
     )
 
     /** 国内 GitHub Release 加速前缀 */
