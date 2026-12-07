@@ -25,22 +25,23 @@ object UpdateConfig {
     const val RELEASES_PAGE_URL = "$REPO_URL/releases"
     const val LATEST_RELEASE_API = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
-    /** 国内实时检测清单源（优先零缓存实时源，再兜底 CDN，彻底解决 jsDelivr 缓存延迟） */
+    /** 国内实时检测清单源（优先香港高速零缓存节点，再兜底 GitHub API 与 CDN） */
     val FEED_CANDIDATES = listOf(
-        "https://gh-proxy.com/https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/version.json",
+        "https://hk.gh-proxy.com/https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/version.json",
         LATEST_RELEASE_API,
+        "https://gh-proxy.org/https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/main/version.json",
         "https://testingcf.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
-        "https://cdn.jsdelivr.net/gh/$GITHUB_OWNER/$GITHUB_REPO@main/version.json",
     )
 
-    /** 国内 GitHub Release 多节点加速前缀（主节点失败自动切备用节点与直连） */
+    /** 国内 GitHub Release 多节点加速前缀（优先实测最快的香港节点，失败自动切换） */
     val CHINA_DOWNLOAD_PROXIES = listOf(
+        "https://hk.gh-proxy.com/",
+        "https://gh-proxy.org/",
         "https://gh-proxy.com/",
         "https://ghfast.top/",
-        "https://mirror.ghproxy.com/",
     )
 
-    const val CHINA_DOWNLOAD_PROXY = "https://gh-proxy.com/"
+    const val CHINA_DOWNLOAD_PROXY = "https://hk.gh-proxy.com/"
 }
 
 sealed class UpdateCheckResult {
