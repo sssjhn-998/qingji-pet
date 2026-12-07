@@ -259,7 +259,7 @@ class PetFloatingService : Service() {
 
     private fun refreshWeatherAsync(force: Boolean) {
         scope.launch {
-            val info = PetWeatherFetcher.getWeather(forceRefresh = force)
+            val info = PetWeatherFetcher.getWeather(this@PetFloatingService, forceRefresh = force)
             if (info != null) {
                 latestWeatherLine = info.toShortLine()
                 if (uiState.overheadKind == OverheadDialogKind.WEATHER) {
@@ -589,7 +589,7 @@ class PetFloatingService : Service() {
             else -> windowX + petPx / 2 < width / 2
         }
         val side = if (isLeft) -1 else 1
-        val peekPx = dpToPx((petSizeDp * 0.68f).toInt() + 8)
+        val peekPx = dpToPx((petSizeDp * 0.56f).toInt() + 4)
         val targetX = if (isLeft) 0 else (width - peekPx).coerceAtLeast(0)
         uiState = uiState.copy(
             isDockedToEdge = true,
@@ -1057,8 +1057,8 @@ class PetFloatingService : Service() {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 红熊猫本体：躲边栏时渲染独立探头小熊猫建模（只露小脑袋）；在外面时渲染完整 14 套 Veo 3.1 动画
-            val boxSizeDp = if (state.isDockedToEdge) (petSizeDp * 0.68f).toInt().dp else petSizeDp.dp
+            // 红熊猫本体：躲边栏时渲染独立探头小熊猫建模（只露一只耳朵+一点头）；在外面时渲染完整 14 套 Veo 3.1 动画
+            val boxSizeDp = if (state.isDockedToEdge) (petSizeDp * 0.56f).toInt().dp else petSizeDp.dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

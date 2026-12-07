@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "1.0.14",
-  "releaseNotes": "轻记宠物 v1.0.14 彻底解决划掉主 App 小熊猫消失问题：\n1. 完整复刻轻记待办独立进程 + 无障碍防杀守护架构：PetFloatingService 与 PetAccessibilityService 均运行在独立轻量进程 :pet，与主界面进程完全隔离，划掉主 App 不再误杀小熊猫；\n2. 设置页新增「无障碍防杀守护」一键开启入口（零隐私读取 canRetrieveWindowContent=false）；\n3. 跨进程配置实时同步，调整尺寸、休息提醒、大模型参数立即同步至 :pet 进程；\n4. 完整保留侧边独立探头建模、头顶实时天气/待办/休息对话框及全 14 套 Veo 3.1 动画。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.14/qingji-pet-v1.0.14.apk",
-  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.14/qingji-pet-v1.0.14.apk"
+  "versionCode": 16,
+  "versionName": "1.0.15",
+  "releaseNotes": "轻记宠物 v1.0.15 精细打磨升级：\n1. 防 OriginOS 划掉强停（连带关无障碍）：开启保活后自动将主界面从多任务卡片隐藏（setExcludeFromRecents），彻底避免误划清后台杀掉小熊猫与无障碍；\n2. 侧边隐藏重做为极简「只露一只耳朵 + 一点头」探头形态，几乎零遮挡；\n3. 接入手机真实定位（ACCESS_COARSE_LOCATION + Geocoder），精准识别您所在城市并给出实时天气温度与穿衣/带伞建议。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.15/qingji-pet-v1.0.15.apk",
+  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.15/qingji-pet-v1.0.15.apk"
 }

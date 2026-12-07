@@ -1,6 +1,7 @@
 package com.qingji.pet
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
     private var overlayOk by mutableStateOf(false)
     private var notifyOk by mutableStateOf(false)
     private var batteryOk by mutableStateOf(false)
+    private var locationOk by mutableStateOf(false)
     private var accessibilityOk by mutableStateOf(false)
     private var petRunning by mutableStateOf(false)
     private var keepAliveEnabled by mutableStateOf(true)
@@ -165,6 +167,16 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { refreshStatus() }
 
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refreshStatus()
+        if (granted) {
+            Toast.makeText(this, "已开启定位，小熊猫将自动识别所在城市推荐天气", Toast.LENGTH_SHORT).show()
+            syncConfigToService()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -182,6 +194,7 @@ class MainActivity : ComponentActivity() {
             selectedTab = MainTab.ACTIONS
         }
         refreshStatus()
+        applyExcludeFromRecents(keepAliveEnabled)
         checkRemoteUpdate(silent = true)
 
         setContent {
@@ -226,6 +239,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        applyExcludeFromRecents(keepAliveEnabled)
         pendingInstallApk?.let { apk ->
             if (apk.exists() && packageManager.canRequestPackageInstalls()) {
                 pendingInstallApk = null
@@ -1028,12 +1042,13 @@ class MainActivity : ComponentActivity() {
                 IosSectionTitle("后台守护与边栏提醒")
                 IosCard {
                     IosSwitchRow(
-                        title = "一直后台运行",
-                        subtitle = "划掉最近任务 1.2 秒自动复活 + 开机恢复",
+                        title = "一直后台运行（防误划杀）",
+                        subtitle = "自动隐藏最近任务卡片 + :pet 独立进程守护",
                         checked = keepAliveEnabled,
                         onCheckedChange = {
                             keepAliveEnabled = it
                             prefs.keepAliveEnabled = it
+                            applyExcludeFromRecents(it)
                             if (!it) PetKeepAlive.cancelRevive(this@MainActivity)
                             syncConfigToService()
                         },
@@ -1153,6 +1168,15 @@ class MainActivity : ComponentActivity() {
                     )
                     IosDivider()
                     IosPermissionRow(
+                        title = "位置权限（本地天气推荐）",
+                        subtitle = "识别您所在的城市，头顶实时显示当地天气与穿衣建议",
+                        granted = locationOk,
+                        onClick = {
+                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        },
+                    )
+                    IosDivider()
+                    IosPermissionRow(
                         title = "无障碍防杀守护（推荐）",
                         subtitle = "独立 :pet 进程托管，划掉主 App 小熊猫不消失",
                         granted = accessibilityOk,
@@ -1185,7 +1209,7 @@ class MainActivity : ComponentActivity() {
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "请在「i管家 → 应用管理 → 轻记宠物」中允许后台运行与自启动，否则锁屏或清后台时宠物会被系统回收。",
+                        text = "vivo OriginOS 特别说明：划掉未加锁的多任务卡片会触发系统强行停止（连带关闭无障碍）。已自动开启「隐藏最近任务卡片」防误划；同时请在「i管家 → 应用管理 → 轻记宠物」允许自启动与后台高耗电，并在多任务界面下拉锁定卡片。",
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = IosOrangeText.copy(alpha = 0.9f),
@@ -1420,8 +1444,20 @@ class MainActivity : ComponentActivity() {
         } else true
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+        locationOk = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
         accessibilityOk = PetAccessibilityService.isEnabled(this)
         petRunning = PetKeepAlive.isPetServiceRunning(this)
+    }
+
+    /** 开启保活时从多任务列表隐藏主界面卡片，防止在 OriginOS 上误划掉主任务触发系统强停（连带关掉无障碍）。 */
+    private fun applyExcludeFromRecents(exclude: Boolean) {
+        try {
+            val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return
+            am.appTasks?.forEach { task ->
+                task.setExcludeFromRecents(exclude)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun attachConfigExtras(intent: Intent): Intent {

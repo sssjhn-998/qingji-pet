@@ -1,17 +1,26 @@
 package com.qingji.pet
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 
 data class PetWeatherInfo(
     val city: String,
     val weather: String,
     val temperatureC: String,
     val humidity: String,
+    val fromGps: Boolean = false,
 ) {
     fun toShortLine(): String {
         val icon = when {
@@ -22,14 +31,25 @@ data class PetWeatherInfo(
             "阴" in weather -> "☁️"
             else -> "🌤️"
         }
-        return "$icon $city $weather ${temperatureC}°C"
+        val tempInt = temperatureC.toDoubleOrNull()?.toInt()
+        val advice = when {
+            "雨" in weather -> "出门记得带伞"
+            "雪" in weather -> "下雪路滑注意保暖"
+            "雾" in weather || "霾" in weather -> "外出建议戴口罩"
+            tempInt != null && tempInt <= 5 -> "天冷记得多穿衣"
+            tempInt != null && tempInt <= 15 -> "微凉记得添件外套"
+            tempInt != null && tempInt >= 28 -> "偏热注意防晒补水"
+            else -> "温度舒适适合散步"
+        }
+        return "$icon $city $weather ${temperatureC}°C · $advice"
     }
 }
 
 /**
- * 国内免密钥实时天气获取器（全 HTTPS，30 分钟缓存）：
- * 1. 自动通过 IP 获取所在城市（pconline / ipinfo 容灾，默认回退北京）；
- * 2. 通过 uapis.cn 免费 HTTPS 天气接口拉取当前天气与温度。
+ * 实时定位 + 国内免密钥天气推荐器（全 HTTPS，30 分钟缓存）：
+ * 1. 优先使用手机真实定位（ACCESS_COARSE_LOCATION + LocationManager + Geocoder）精准识别所在城市/区县；
+ * 2. 未授予定位权限时自动降级为国内 IP 归属地定位（pconline / ipinfo）；
+ * 3. 通过 uapis.cn 免费 HTTPS 天气接口拉取当前天气温度，并生成穿衣/带伞贴心推荐。
  */
 object PetWeatherFetcher {
     @Volatile
@@ -38,14 +58,16 @@ object PetWeatherFetcher {
     private var cachedAtMillis: Long = 0L
     private const val CACHE_TTL_MS = 30 * 60_000L
 
-    suspend fun getWeather(forceRefresh: Boolean = false): PetWeatherInfo? = withContext(Dispatchers.IO) {
+    suspend fun getWeather(context: Context, forceRefresh: Boolean = false): PetWeatherInfo? = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val prev = cached
         if (!forceRefresh && prev != null && now - cachedAtMillis < CACHE_TTL_MS) {
             return@withContext prev
         }
-        val city = detectCityName() ?: "北京"
-        val fetched = fetchCityWeather(city) ?: if (city != "北京") fetchCityWeather("北京") else null
+        val gpsCity = detectCityByDeviceLocation(context)
+        val city = gpsCity ?: detectCityByIp() ?: "北京"
+        val fetched = fetchCityWeather(city, fromGps = gpsCity != null)
+            ?: if (city != "北京") fetchCityWeather("北京", fromGps = false) else null
         if (fetched != null) {
             cached = fetched
             cachedAtMillis = now
@@ -53,8 +75,41 @@ object PetWeatherFetcher {
         fetched ?: prev
     }
 
-    private fun detectCityName(): String? {
-        // 1) 优先国内 pconline IP 归属地（~0.7s）
+    @Suppress("DEPRECATION")
+    private fun detectCityByDeviceLocation(context: Context): String? {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return null
+
+        return try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+            val providers = listOf(
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.GPS_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+            )
+            var best: Location? = null
+            for (p in providers) {
+                val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null } ?: continue
+                if (best == null || loc.time > best.time) best = loc
+            }
+            val loc = best ?: return null
+            val geocoder = Geocoder(context, Locale.CHINA)
+            val addrs = geocoder.getFromLocation(loc.latitude, loc.longitude, 1)
+            val addr = addrs?.firstOrNull() ?: return null
+            val city = addr.locality?.trim()?.removeSuffix("市")
+                ?.takeIf { it.isNotBlank() }
+                ?: addr.adminArea?.trim()?.removeSuffix("省")?.removeSuffix("市")
+                    ?.takeIf { it.isNotBlank() }
+            city
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun detectCityByIp(): String? {
         try {
             val raw = httpGet("https://whois.pconline.com.cn/ipJson.jsp?json=true", charset = "GBK", timeoutMs = 4500)
             if (raw != null) {
@@ -66,7 +121,6 @@ object PetWeatherFetcher {
             }
         } catch (_: Exception) {}
 
-        // 2) 备用 ipinfo.io
         try {
             val raw = httpGet("https://ipinfo.io/json", charset = "UTF-8", timeoutMs = 4500)
             if (raw != null) {
@@ -78,7 +132,7 @@ object PetWeatherFetcher {
         return null
     }
 
-    private fun fetchCityWeather(city: String): PetWeatherInfo? {
+    private fun fetchCityWeather(city: String, fromGps: Boolean): PetWeatherInfo? {
         return try {
             val enc = URLEncoder.encode(city, "UTF-8")
             val raw = httpGet("https://uapis.cn/api/v1/misc/weather?city=$enc", charset = "UTF-8", timeoutMs = 7000)
@@ -94,6 +148,7 @@ object PetWeatherFetcher {
                 weather = weather,
                 temperatureC = temp.ifBlank { "--" },
                 humidity = humidity,
+                fromGps = fromGps,
             )
         } catch (_: Exception) {
             null
