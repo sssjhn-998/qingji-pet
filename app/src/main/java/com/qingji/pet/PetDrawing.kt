@@ -114,11 +114,23 @@ private object SharedFrameCache {
             emptyList()
         }
         if (names.isEmpty()) return emptyList()
+        // 超过 64 帧时按步长 2 抽帧（约 8~10fps 依然丝滑，内存与解码耗时直接减半）
+        val sampledNames = if (names.size > 64) names.filterIndexed { idx, _ -> idx % 2 == 0 } else names
+        // 探测首帧尺寸，若大于 320px 则按 inSampleSize=2 解码，大幅减少 GC 卡顿
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            context.assets.open("$dir/${sampledNames.first()}").use { s ->
+                BitmapFactory.decodeStream(s, null, boundsOpts)
+            }
+        } catch (_: Exception) {}
+        val sampleSize = if (boundsOpts.outWidth > 320 || boundsOpts.outHeight > 320) 2 else 1
+
         val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val list = ArrayList<Bitmap>(names.size)
-        for (name in names) {
+        val list = ArrayList<Bitmap>(sampledNames.size)
+        for (name in sampledNames) {
             try {
                 context.assets.open("$dir/$name").use { stream ->
                     BitmapFactory.decodeStream(stream, null, opts)?.let { list.add(it) }
@@ -183,19 +195,26 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
 
     LaunchedEffect(Unit) {
         var lastNanos = 0L
+        var accumSec = 0f
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos == 0L) {
                     lastNanos = frameNanos
                     return@withFrameNanos
                 }
-                val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
                 lastNanos = frameNanos
-                elapsedSec += dt
-                currCycleSec += dt
+                accumSec += dt
+                // 节流刷新：过渡期 ~30fps，平稳播放期 ~18fps，彻底消除 120Hz 高频重组导致的 App 卡顿
+                val minStep = if (transitionProgress < 1f) 0.033f else 0.055f
+                if (accumSec < minStep) return@withFrameNanos
+                val step = accumSec
+                accumSec = 0f
+                elapsedSec += step
+                currCycleSec += step
                 if (transitionProgress < 1f) {
-                    prevCycleSec += dt
-                    transitionProgress = (transitionProgress + dt / transitionDurationSec).coerceAtMost(1f)
+                    prevCycleSec += step
+                    transitionProgress = (transitionProgress + step / transitionDurationSec).coerceAtMost(1f)
                     if (transitionProgress >= 1f) {
                         prevFrames = emptyList()
                     }
@@ -204,11 +223,8 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
         }
     }
 
-    val blend = smootherStep(0f, 1f, transitionProgress)
-    val sleepZAlpha = (
-        (if (previousAction == PetActionType.SLEEPING && blend < 0.999f) 1f - blend else 0f) +
-            (if (currentAction == PetActionType.SLEEPING) blend else 0f)
-        ).coerceIn(0f, 1f)
+    val isSleepingVisible = currentAction == PetActionType.SLEEPING ||
+        (previousAction == PetActionType.SLEEPING && transitionProgress < 1f)
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         // ---- 1. 脚下柔和静态接触投影 ----
@@ -239,7 +255,7 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
                 ),
         )
 
-        // ---- 2. 纯粹 16fps 逐帧图片绘制层（零重影、零局部放大、零主线程卡顿）----
+        // ---- 2. 纯粹逐帧绘制层（仅在 Draw 阶段读取时钟状态，零重组开销）----
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -252,6 +268,7 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
             val h = this.size.height
             if (w <= 0f || h <= 0f) return@Canvas
             destRect.set(0f, 0f, w, h)
+            val blend = smootherStep(0f, 1f, transitionProgress)
 
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
@@ -283,11 +300,18 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
         }
 
         // ---- 3. 仅睡觉时头顶极慢淡飘 zZ ----
-        if (sleepZAlpha > 0.02f) {
-            val zPhase1 = (elapsedSec * 0.24f) % 1f
-            val zPhase2 = (zPhase1 + 0.50f) % 1f
-            GentleSleepZ("z", zPhase1, size, 0.67f, 0.20f, 15, sleepZAlpha * 0.72f)
-            GentleSleepZ("Z", zPhase2, size, 0.76f, 0.16f, 12, sleepZAlpha * 0.58f)
+        if (isSleepingVisible) {
+            val blend = smootherStep(0f, 1f, transitionProgress)
+            val sleepZAlpha = (
+                (if (previousAction == PetActionType.SLEEPING && blend < 0.999f) 1f - blend else 0f) +
+                    (if (currentAction == PetActionType.SLEEPING) blend else 0f)
+                ).coerceIn(0f, 1f)
+            if (sleepZAlpha > 0.02f) {
+                val zPhase1 = (elapsedSec * 0.24f) % 1f
+                val zPhase2 = (zPhase1 + 0.50f) % 1f
+                GentleSleepZ("z", zPhase1, size, 0.67f, 0.20f, 15, sleepZAlpha * 0.72f)
+                GentleSleepZ("Z", zPhase2, size, 0.76f, 0.16f, 12, sleepZAlpha * 0.58f)
+            }
         }
     }
 }

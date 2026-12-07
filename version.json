@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "1.0.15",
-  "releaseNotes": "轻记宠物 v1.0.15 精细打磨升级：\n1. 防 OriginOS 划掉强停（连带关无障碍）：开启保活后自动将主界面从多任务卡片隐藏（setExcludeFromRecents），彻底避免误划清后台杀掉小熊猫与无障碍；\n2. 侧边隐藏重做为极简「只露一只耳朵 + 一点头」探头形态，几乎零遮挡；\n3. 接入手机真实定位（ACCESS_COARSE_LOCATION + Geocoder），精准识别您所在城市并给出实时天气温度与穿衣/带伞建议。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.15/qingji-pet-v1.0.15.apk",
-  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.15/qingji-pet-v1.0.15.apk"
+  "versionCode": 17,
+  "versionName": "1.0.16",
+  "releaseNotes": "轻记宠物 v1.0.16 体验与流畅度大优化：\n1. 修复单击弹出输入框超出屏幕右侧、收起按钮被遮挡及无法拖动的问题（展开面板自动钳位屏幕安全区，拖动红熊猫自动收起面板）；\n2. 头顶常驻对话框升级为 5 项智能轮播：当地实时天气温度与穿衣建议、今天还有几条待办、最近待办内容、专注休息提醒、喝水提醒；\n3. 深度性能优化消除 App 内卡顿：解除 120Hz 全量重组风暴（改为 Draw 阶段节流渲染）+ 抽帧与按需缩放解码，内存占用降低约 75%。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.16/qingji-pet-v1.0.16.apk",
+  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.16/qingji-pet-v1.0.16.apk"
 }

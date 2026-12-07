@@ -33,8 +33,8 @@ enum class PetActionType(
     TIRED("疲惫", "深夜陪伴 / 久坐提醒", PetMood.IDLE),
 }
 
-/** 小熊猫头顶常驻对话框当前轮播的信息类别（天气温度 / 待办提醒 / 休息提醒）。 */
-enum class OverheadDialogKind { WEATHER, TODO, REST }
+/** 小熊猫头顶常驻对话框轮播的 5 类信息（天气 / 待办条数 / 最近待办 / 休息提醒 / 喝水提醒）。 */
+enum class OverheadDialogKind { WEATHER, TODO_COUNT, TODO_NEXT, REST, WATER }
 
 /** 小熊猫悬浮消息框类别（待办提醒 / 休息提醒 / 贴心提示）。 */
 enum class MessageCategory { TODO_REMINDER, REST_REMINDER, TIP }

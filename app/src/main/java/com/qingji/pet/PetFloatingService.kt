@@ -275,18 +275,23 @@ class PetFloatingService : Service() {
     }
 
     private fun buildOverheadContent(kind: OverheadDialogKind): String {
+        val todos = prefs.getRecentTodos()
         return when (kind) {
-            OverheadDialogKind.WEATHER -> latestWeatherLine ?: "🌤️ 正在获取天气温度..."
-            OverheadDialogKind.TODO -> {
-                val first = prefs.getRecentTodos().firstOrNull()
-                if (first != null) "📋 待办：$first" else "📋 点我记一条今日待办"
+            OverheadDialogKind.WEATHER -> latestWeatherLine ?: "🌤️ 正在获取当地天气温度..."
+            OverheadDialogKind.TODO_COUNT -> {
+                if (todos.isNotEmpty()) "📋 今天还有 ${todos.size} 条待办事项"
+                else "📋 今日暂无记录待办，点我记一条"
+            }
+            OverheadDialogKind.TODO_NEXT -> {
+                val first = todos.firstOrNull()
+                if (first != null) "📌 最近待办：$first"
+                else "📌 点我说话，帮你记下最近日程"
             }
             OverheadDialogKind.REST -> {
                 val mins = ((System.currentTimeMillis() - focusStartMillis) / 60_000L).coerceAtLeast(1L)
-                val target = prefs.restIntervalMinutes
-                if (target > 0) "💧 已专注 ${mins} 分钟 · 记得喝水歇眼"
-                else "💧 记得多喝温水，放松一下肩颈"
+                "🧘 已专注 ${mins} 分钟，起来伸个懒腰吧"
             }
+            OverheadDialogKind.WATER -> "💧 喝水提醒：记得喝口温水，护眼润喉～"
         }
     }
 
@@ -348,7 +353,7 @@ class PetFloatingService : Service() {
                     refreshWeatherAsync(force = true)
                 }
 
-                // 在外面时每 7 秒自动轮播头顶对话框（天气温度 / 待办提醒 / 休息提醒）
+                // 在外面时每 6 秒自动轮播头顶对话框（天气 / 今日待办条数 / 最近待办 / 休息提醒 / 喝水提醒）
                 if (!uiState.isDockedToEdge && now >= nextOverheadRotateAt) {
                     val kinds = OverheadDialogKind.entries
                     val nextKind = kinds[overheadStep % kinds.size]
@@ -357,7 +362,7 @@ class PetFloatingService : Service() {
                         overheadKind = nextKind,
                         overheadText = buildOverheadContent(nextKind),
                     )
-                    nextOverheadRotateAt = now + 7_000L
+                    nextOverheadRotateAt = now + 6_000L
                 }
 
                 // 0) 到点自动从边栏探头，弹出休息提醒消息框并播放喝水动画
@@ -543,7 +548,7 @@ class PetFloatingService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -554,20 +559,40 @@ class PetFloatingService : Service() {
         windowManager.addView(view, params)
     }
 
-    /** 输入框打开时需要获得焦点（能弹键盘），关闭时恢复不抢焦点。 */
+    /** 输入框打开时需要获得焦点且绝不超出屏幕；仅躲在侧边栏时允许贴边微探。 */
     private fun updateFocusable(focusable: Boolean) {
         val view = overlayView ?: return
         params.flags = if (focusable) {
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         } else {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (focusable) {
+            // 展开 280dp 指令面板前将窗口 X 钳位在屏幕安全区内，防止右侧“收起”按钮被裁出屏幕
+            val width = resources.displayMetrics.widthPixels
+            val marginPx = dpToPx(12)
+            val panelPx = dpToPx(292)
+            windowX = windowX.coerceIn(marginPx, (width - panelPx - marginPx).coerceAtLeast(marginPx))
+            params.x = windowX
         }
         @Suppress("DEPRECATION")
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         try { windowManager.updateViewLayout(view, params) } catch (_: Exception) {}
+    }
+
+    /** 展开长按菜单或消息框时同样钳位在屏幕内，防止越界遮挡。 */
+    private fun clampWindowForPanel(panelWidthDp: Int) {
+        val view = overlayView ?: return
+        val width = resources.displayMetrics.widthPixels
+        val marginPx = dpToPx(12)
+        val panelPx = dpToPx(panelWidthDp + 12)
+        val clamped = windowX.coerceIn(marginPx, (width - panelPx - marginPx).coerceAtLeast(marginPx))
+        if (clamped != windowX) {
+            windowX = clamped
+            params.x = windowX
+            try { windowManager.updateViewLayout(view, params) } catch (_: Exception) {}
+        }
     }
 
     private fun moveWindow(dx: Int, dy: Int) {
@@ -812,8 +837,8 @@ class PetFloatingService : Service() {
             } else if (showPermanentOverhead) {
                 val accent = when (state.overheadKind) {
                     OverheadDialogKind.WEATHER -> OverlayBlue
-                    OverheadDialogKind.TODO -> OverlayGreen
-                    OverheadDialogKind.REST -> OverlayOrange
+                    OverheadDialogKind.TODO_COUNT, OverheadDialogKind.TODO_NEXT -> OverlayGreen
+                    OverheadDialogKind.REST, OverheadDialogKind.WATER -> OverlayOrange
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -825,19 +850,19 @@ class PetFloatingService : Service() {
                         .clickable {
                             lastInteractMillis = System.currentTimeMillis()
                             when (state.overheadKind) {
-                                OverheadDialogKind.TODO -> {
+                                OverheadDialogKind.TODO_COUNT, OverheadDialogKind.TODO_NEXT -> {
                                     val act = repository.findById("qingji_today")
                                         ?: PetAction("qingji_today", "今日清单", "com.qingji.todo")
                                     ActionRouter.route(this@PetFloatingService, act)
                                 }
                                 OverheadDialogKind.WEATHER -> {
-                                    uiState = uiState.copy(overheadText = "🌤️ 正在刷新实时天气...")
+                                    uiState = uiState.copy(overheadText = "🌤️ 正在刷新当地实时天气...")
                                     refreshWeatherAsync(force = true)
                                 }
-                                OverheadDialogKind.REST -> {
+                                OverheadDialogKind.REST, OverheadDialogKind.WATER -> {
                                     playSceneAction(PetActionType.DRINK_WATER, durationMs = 6_000L)
                                     resetRestTimer()
-                                    uiState = uiState.copy(overheadText = "💧 真棒！已重新开始专注计时")
+                                    uiState = uiState.copy(overheadText = "💧 真棒！已喝水休息并重新计时")
                                 }
                             }
                         },
@@ -1067,6 +1092,14 @@ class PetFloatingService : Service() {
                         detectDragGestures(
                             onDragStart = {
                                 isDragging = true
+                                if (uiState.showCommandPanel || uiState.showMenu || uiState.messageCard != null) {
+                                    uiState = uiState.copy(
+                                        showCommandPanel = false,
+                                        showMenu = false,
+                                        messageCard = null,
+                                    )
+                                    updateFocusable(false)
+                                }
                                 if (uiState.isDockedToEdge) {
                                     uiState = uiState.copy(isDockedToEdge = false)
                                 }
@@ -1129,6 +1162,7 @@ class PetFloatingService : Service() {
                             onLongPress = {
                                 wakeIfSleeping()
                                 undockFromSidebar()
+                                clampWindowForPanel(248)
                                 uiState = uiState.copy(showMenu = true, showCommandPanel = false, messageCard = null)
                                 updateFocusable(false)
                             },
