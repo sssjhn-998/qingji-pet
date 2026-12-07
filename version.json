@@ -1,7 +1,7 @@
 {
-  "versionCode": 14,
-  "versionName": "1.0.13",
-  "releaseNotes": "轻记宠物 v1.0.13 侧边探头与头顶信息框升级：\n1. 独立侧边「探头小熊猫」建模：将小熊猫拖到屏幕左/右边缘或空闲时，自动切换为紧贴边栏只露出小脑袋的探头形态（左右自动镜像），点一下丝滑探出；\n2. 在外面时头顶常驻 Apple 极简对话框：每 7 秒自动轮播实时天气温度（国内免密钥自动定位）、待办提醒、专注与休息提醒，点击对话框即可直达待办/刷新天气/喝水打卡；\n3. 软件内更新下载加固：校验 Content-Length 与 ZIP 完整性、慢节点自动熔断切换 hk.gh-proxy.com。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.13/qingji-pet-v1.0.13.apk",
-  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.13/qingji-pet-v1.0.13.apk"
+  "versionCode": 15,
+  "versionName": "1.0.14",
+  "releaseNotes": "轻记宠物 v1.0.14 彻底解决划掉主 App 小熊猫消失问题：\n1. 完整复刻轻记待办独立进程 + 无障碍防杀守护架构：PetFloatingService 与 PetAccessibilityService 均运行在独立轻量进程 :pet，与主界面进程完全隔离，划掉主 App 不再误杀小熊猫；\n2. 设置页新增「无障碍防杀守护」一键开启入口（零隐私读取 canRetrieveWindowContent=false）；\n3. 跨进程配置实时同步，调整尺寸、休息提醒、大模型参数立即同步至 :pet 进程；\n4. 完整保留侧边独立探头建模、头顶实时天气/待办/休息对话框及全 14 套 Veo 3.1 动画。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.14/qingji-pet-v1.0.14.apk",
+  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.14/qingji-pet-v1.0.14.apk"
 }

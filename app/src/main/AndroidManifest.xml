@@ -50,10 +50,26 @@
             android:name=".PetFloatingService"
             android:exported="false"
             android:stopWithTask="false"
+            android:process=":pet"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Display a floating desktop pet (panda) that accepts text commands and routes them to user-configured apps" />
+        </service>
+
+        <!-- 独立轻量进程（:pet）的无障碍防杀守护服务：划掉主 App 不被误杀，红熊猫持续存活 -->
+        <service
+            android:name=".PetAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_pet_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:process=":pet">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/pet_accessibility_config" />
         </service>
 
         <provider
@@ -68,25 +84,28 @@
 
         <receiver
             android:name=".PetStopReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":pet">
             <intent-filter>
                 <action android:name="com.qingji.pet.ACTION_STOP_PET" />
             </intent-filter>
         </receiver>
 
-        <!-- 划掉最近任务后 1.2 秒自动复活守护接收器 -->
+        <!-- 划掉最近任务后 1.2 秒自动复活守护接收器（运行在 :pet 进程） -->
         <receiver
             android:name=".PetReviveReceiver"
-            android:exported="false">
+            android:exported="false"
+            android:process=":pet">
             <intent-filter>
                 <action android:name="com.qingji.pet.ACTION_REVIVE_PET" />
             </intent-filter>
         </receiver>
 
-        <!-- 开机或应用更新后自动恢复桌面宠物 -->
+        <!-- 开机或应用更新后自动恢复桌面宠物（运行在 :pet 进程） -->
         <receiver
             android:name=".PetBootReceiver"
-            android:exported="true">
+            android:exported="true"
+            android:process=":pet">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

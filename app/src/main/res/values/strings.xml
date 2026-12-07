@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">轻记宠物</string>
+    <string name="accessibility_pet_label">轻记宠物 · 后台防杀守护</string>
+    <string name="accessibility_pet_desc">仅用于在独立轻量进程（:pet）中守护悬浮红熊猫不被划掉后台回收，不读取任何屏幕文字或隐私内容。</string>
 </resources>

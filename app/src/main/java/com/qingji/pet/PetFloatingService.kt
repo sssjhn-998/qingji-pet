@@ -109,7 +109,16 @@ class PetFloatingService : Service() {
         const val ACTION_STOP_PET = "com.qingji.pet.ACTION_STOP_PET"
         const val ACTION_PLAY_POSE = "com.qingji.pet.ACTION_PLAY_POSE"
         const val ACTION_SHOW_DEMO_MESSAGE = "com.qingji.pet.ACTION_SHOW_DEMO_MESSAGE"
+        const val ACTION_SYNC_CONFIG = "com.qingji.pet.ACTION_SYNC_CONFIG"
         const val EXTRA_POSE_NAME = "pose_name"
+        const val EXTRA_PET_SIZE_DP = "pet_size_dp"
+        const val EXTRA_KEEP_ALIVE = "keep_alive"
+        const val EXTRA_AUTO_EDGE_HIDE = "auto_edge_hide"
+        const val EXTRA_REST_INTERVAL_MIN = "rest_interval_min"
+        const val EXTRA_AI_BRIDGE_KIND = "ai_bridge_kind"
+        const val EXTRA_LLM_BASE_URL = "llm_base_url"
+        const val EXTRA_LLM_MODEL = "llm_model"
+        const val EXTRA_LLM_API_KEY = "llm_api_key"
         const val CHANNEL_ID = "pet_channel"
         const val NOTIFICATION_ID = 1001
         private const val IDLE_TO_DOCK_MS = 12_000L
@@ -167,6 +176,9 @@ class PetFloatingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        applyConfigExtras(intent)
+        prefs.petWantedRunning = true
+        prefs.hiddenUntilMillis = 0L
         if (overlayView == null) showOverlay()
         if (intent?.action == ACTION_PLAY_POSE) {
             val poseName = intent.getStringExtra(EXTRA_POSE_NAME)
@@ -179,6 +191,39 @@ class PetFloatingService : Service() {
             showReminderMessageBox(preferTodo = true)
         }
         return START_STICKY
+    }
+
+    /** 跨进程配置同步：主界面（主进程）改完设置后通过 Intent 同步到独立 :pet 进程立即生效。 */
+    private fun applyConfigExtras(intent: Intent?) {
+        if (intent == null) return
+        if (intent.hasExtra(EXTRA_PET_SIZE_DP)) {
+            val s = intent.getIntExtra(EXTRA_PET_SIZE_DP, petSizeDp).coerceIn(70, 160)
+            prefs.petSizeDp = s
+            petSizeDp = s
+        }
+        if (intent.hasExtra(EXTRA_KEEP_ALIVE)) {
+            prefs.keepAliveEnabled = intent.getBooleanExtra(EXTRA_KEEP_ALIVE, true)
+            if (!prefs.keepAliveEnabled) PetKeepAlive.cancelRevive(this)
+        }
+        if (intent.hasExtra(EXTRA_AUTO_EDGE_HIDE)) {
+            prefs.autoEdgeHide = intent.getBooleanExtra(EXTRA_AUTO_EDGE_HIDE, true)
+        }
+        if (intent.hasExtra(EXTRA_REST_INTERVAL_MIN)) {
+            prefs.restIntervalMinutes = intent.getIntExtra(EXTRA_REST_INTERVAL_MIN, 45)
+            resetRestTimer()
+        }
+        if (intent.hasExtra(EXTRA_AI_BRIDGE_KIND)) {
+            prefs.aiBridgeKind = intent.getStringExtra(EXTRA_AI_BRIDGE_KIND) ?: AiBridgeFactory.LOCAL
+        }
+        if (intent.hasExtra(EXTRA_LLM_BASE_URL)) {
+            prefs.llmBaseUrl = intent.getStringExtra(EXTRA_LLM_BASE_URL).orEmpty()
+        }
+        if (intent.hasExtra(EXTRA_LLM_MODEL)) {
+            prefs.llmModel = intent.getStringExtra(EXTRA_LLM_MODEL).orEmpty()
+        }
+        if (intent.hasExtra(EXTRA_LLM_API_KEY)) {
+            prefs.llmApiKey = intent.getStringExtra(EXTRA_LLM_API_KEY).orEmpty()
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

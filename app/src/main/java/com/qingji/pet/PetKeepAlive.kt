@@ -1,5 +1,6 @@
 package com.qingji.pet
 
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -18,6 +19,19 @@ import android.provider.Settings
 object PetKeepAlive {
 
     private const val REVIVE_REQ_CODE = 3101
+
+    @Suppress("DEPRECATION")
+    fun isPetServiceRunning(context: Context): Boolean {
+        if (PetFloatingService.isRunning) return true
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+            am.getRunningServices(100).any {
+                it.service.className == PetFloatingService::class.java.name
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun startPetIfWanted(context: Context) {
         val prefs = PetPrefs(context)

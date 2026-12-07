@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
     private var overlayOk by mutableStateOf(false)
     private var notifyOk by mutableStateOf(false)
     private var batteryOk by mutableStateOf(false)
+    private var accessibilityOk by mutableStateOf(false)
     private var petRunning by mutableStateOf(false)
     private var keepAliveEnabled by mutableStateOf(true)
     private var autoEdgeHide by mutableStateOf(true)
@@ -753,6 +754,7 @@ class MainActivity : ComponentActivity() {
                         onClick = {
                             aiKind = AiBridgeFactory.LOCAL
                             prefs.aiBridgeKind = aiKind
+                            syncConfigToService()
                             Toast.makeText(this@MainActivity, "已切换到智能本地模式", Toast.LENGTH_SHORT).show()
                         },
                     )
@@ -763,6 +765,7 @@ class MainActivity : ComponentActivity() {
                         onClick = {
                             aiKind = AiBridgeFactory.REMOTE
                             prefs.aiBridgeKind = aiKind
+                            syncConfigToService()
                             Toast.makeText(this@MainActivity, "已切换到大模型 AI 模式", Toast.LENGTH_SHORT).show()
                         },
                     )
@@ -855,6 +858,7 @@ class MainActivity : ComponentActivity() {
                             prefs.llmModel = llmModel
                             prefs.llmApiKey = llmApiKey
                             prefs.aiBridgeKind = AiBridgeFactory.REMOTE
+                            syncConfigToService()
                             Toast.makeText(this@MainActivity, "大模型配置已保存并立即生效", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -997,6 +1001,7 @@ class MainActivity : ComponentActivity() {
                             onValueChange = {
                                 petSize = it.toInt()
                                 prefs.petSizeDp = petSize
+                                syncConfigToService()
                             },
                             valueRange = 70f..160f,
                             steps = 8,
@@ -1030,6 +1035,7 @@ class MainActivity : ComponentActivity() {
                             keepAliveEnabled = it
                             prefs.keepAliveEnabled = it
                             if (!it) PetKeepAlive.cancelRevive(this@MainActivity)
+                            syncConfigToService()
                         },
                     )
                     IosDivider()
@@ -1040,6 +1046,7 @@ class MainActivity : ComponentActivity() {
                         onCheckedChange = {
                             autoEdgeHide = it
                             prefs.autoEdgeHide = it
+                            syncConfigToService()
                         },
                     )
                     IosDivider()
@@ -1066,6 +1073,7 @@ class MainActivity : ComponentActivity() {
                                         .clickable {
                                             restIntervalMin = min
                                             prefs.restIntervalMinutes = min
+                                            syncConfigToService()
                                         }
                                         .padding(vertical = 8.dp),
                                 ) {
@@ -1141,6 +1149,20 @@ class MainActivity : ComponentActivity() {
                             openSettingsSafe(
                                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
                             )
+                        },
+                    )
+                    IosDivider()
+                    IosPermissionRow(
+                        title = "无障碍防杀守护（推荐）",
+                        subtitle = "独立 :pet 进程托管，划掉主 App 小熊猫不消失",
+                        granted = accessibilityOk,
+                        onClick = {
+                            openSettingsSafe(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            Toast.makeText(
+                                this@MainActivity,
+                                "请在已下载服务中开启「轻记宠物 · 后台防杀守护」",
+                                Toast.LENGTH_LONG,
+                            ).show()
                         },
                     )
                 }
@@ -1398,7 +1420,31 @@ class MainActivity : ComponentActivity() {
         } else true
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
-        petRunning = PetFloatingService.isRunning
+        accessibilityOk = PetAccessibilityService.isEnabled(this)
+        petRunning = PetKeepAlive.isPetServiceRunning(this)
+    }
+
+    private fun attachConfigExtras(intent: Intent): Intent {
+        return intent.apply {
+            putExtra(PetFloatingService.EXTRA_PET_SIZE_DP, prefs.petSizeDp)
+            putExtra(PetFloatingService.EXTRA_KEEP_ALIVE, prefs.keepAliveEnabled)
+            putExtra(PetFloatingService.EXTRA_AUTO_EDGE_HIDE, prefs.autoEdgeHide)
+            putExtra(PetFloatingService.EXTRA_REST_INTERVAL_MIN, prefs.restIntervalMinutes)
+            putExtra(PetFloatingService.EXTRA_AI_BRIDGE_KIND, prefs.aiBridgeKind)
+            putExtra(PetFloatingService.EXTRA_LLM_BASE_URL, prefs.llmBaseUrl)
+            putExtra(PetFloatingService.EXTRA_LLM_MODEL, prefs.llmModel)
+            putExtra(PetFloatingService.EXTRA_LLM_API_KEY, prefs.llmApiKey)
+        }
+    }
+
+    private fun syncConfigToService() {
+        if (!PetKeepAlive.isPetServiceRunning(this)) return
+        val intent = attachConfigExtras(
+            Intent(this, PetFloatingService::class.java).setAction(PetFloatingService.ACTION_SYNC_CONFIG)
+        )
+        try {
+            startService(intent)
+        } catch (_: Exception) {}
     }
 
     private fun openSettingsSafe(intent: Intent) {
@@ -1417,10 +1463,10 @@ class MainActivity : ComponentActivity() {
         }
         prefs.hiddenUntilMillis = 0L
         prefs.petWantedRunning = true
-        val intent = Intent(this, PetFloatingService::class.java)
+        val intent = attachConfigExtras(Intent(this, PetFloatingService::class.java))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
         petRunning = true
-        Toast.makeText(this, "红熊猫团团出来啦，空闲会自动躲到边栏", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "红熊猫团团出来啦，划掉 App 也会在后台守护", Toast.LENGTH_SHORT).show()
     }
 
     private fun previewMessageBox() {
@@ -1431,8 +1477,9 @@ class MainActivity : ComponentActivity() {
         }
         prefs.hiddenUntilMillis = 0L
         prefs.petWantedRunning = true
-        val intent = Intent(this, PetFloatingService::class.java)
-            .setAction(PetFloatingService.ACTION_SHOW_DEMO_MESSAGE)
+        val intent = attachConfigExtras(
+            Intent(this, PetFloatingService::class.java).setAction(PetFloatingService.ACTION_SHOW_DEMO_MESSAGE)
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
         petRunning = true
     }
@@ -1440,13 +1487,18 @@ class MainActivity : ComponentActivity() {
     private fun stopPet() {
         prefs.petWantedRunning = false
         PetKeepAlive.cancelRevive(this)
-        stopService(Intent(this, PetFloatingService::class.java))
+        val stopIntent = Intent(this, PetFloatingService::class.java).setAction(PetFloatingService.ACTION_STOP_PET)
+        try {
+            startService(stopIntent)
+        } catch (_: Exception) {
+            stopService(Intent(this, PetFloatingService::class.java))
+        }
         petRunning = false
         Toast.makeText(this, "红熊猫已休息", Toast.LENGTH_SHORT).show()
     }
 
     private fun syncPoseToFloating(action: PetActionType) {
-        if (!PetFloatingService.isRunning) return
+        if (!PetKeepAlive.isPetServiceRunning(this)) return
         val intent = Intent(this, PetFloatingService::class.java).apply {
             this.action = PetFloatingService.ACTION_PLAY_POSE
             putExtra(PetFloatingService.EXTRA_POSE_NAME, action.name)
