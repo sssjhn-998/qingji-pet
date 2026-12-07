@@ -33,6 +33,9 @@ enum class PetActionType(
     TIRED("疲惫", "深夜陪伴 / 久坐提醒", PetMood.IDLE),
 }
 
+/** 小熊猫头顶常驻对话框当前轮播的信息类别（天气温度 / 待办提醒 / 休息提醒）。 */
+enum class OverheadDialogKind { WEATHER, TODO, REST }
+
 /** 小熊猫悬浮消息框类别（待办提醒 / 休息提醒 / 贴心提示）。 */
 enum class MessageCategory { TODO_REMINDER, REST_REMINDER, TIP }
 
@@ -52,10 +55,14 @@ data class PetUiState(
     val action: PetActionType = PetActionType.IDLE_BREATHE,
     /** 拖动时的水平倾斜方向（-1..1），用于极克制的倾斜反馈 */
     val dragTilt: Float = 0f,
-    /** 是否正躲在屏幕左右边栏里（不挡屏幕空间） */
+    /** 是否正躲在屏幕左右边栏里（显示独立探头建模，不挡屏幕空间） */
     val isDockedToEdge: Boolean = false,
     /** 停靠边栏方向：-1 左边栏，+1 右边栏 */
     val dockSide: Int = 1,
+    /** 在外面时头顶常驻对话框当前轮播类别 */
+    val overheadKind: OverheadDialogKind = OverheadDialogKind.WEATHER,
+    /** 在外面时头顶常驻对话框文本（天气温度 / 待办提醒 / 休息提醒） */
+    val overheadText: String = "🌤️ 正在获取实时天气...",
     val bubbleText: String? = null,
     val messageCard: PetMessageCard? = null,
     val showCommandPanel: Boolean = false,

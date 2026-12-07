@@ -5,10 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +40,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -280,6 +289,46 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
             GentleSleepZ("z", zPhase1, size, 0.67f, 0.20f, 15, sleepZAlpha * 0.72f)
             GentleSleepZ("Z", zPhase2, size, 0.76f, 0.16f, 12, sleepZAlpha * 0.58f)
         }
+    }
+}
+
+/**
+ * 侧边栏专用「探头小熊猫」建模渲染：
+ * - 使用独立的侧身探头图（panda_peek.png），只露出圆圆的小脑袋、尖耳朵与一点围兜；
+ * - 停靠左边栏时自动水平镜像，停靠右边栏时朝左探头；
+ * - 附带 60fps 轻柔呼吸与好奇微探动效，绝不挡屏幕空间。
+ */
+@Composable
+fun PetPeekAvatar(dockSide: Int, size: Dp, modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "peek_60fps")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = TWO_PI,
+        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+        label = "peek_phase",
+    )
+    val peekBob = sin(phase) * 0.035f
+    val peekTilt = sin(phase * 0.5f) * 3.2f
+    val mirrorX = if (dockSide < 0) -1f else 1f
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = if (dockSide < 0) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.panda_peek),
+            contentDescription = "侧边栏探头红熊猫",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = mirrorX * (1f + sin(phase) * 0.015f)
+                    scaleY = 1f - sin(phase) * 0.012f
+                    translationX = size.toPx() * peekBob * (-mirrorX)
+                    rotationZ = peekTilt * mirrorX
+                    transformOrigin = TransformOrigin(if (dockSide < 0) 0f else 1f, 0.5f)
+                },
+        )
     }
 }
 

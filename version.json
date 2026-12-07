@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "1.0.12",
-  "releaseNotes": "轻记宠物 v1.0.12 实用重磅升级：\n1. 一直后台运行守护（参考轻记待办防划掉机制：stopWithTask=false + 划掉最近任务 1.2 秒自动复活 + 开机/更新自动恢复）；\n2. 空闲 12 秒自动躲进左右边栏，不挡屏幕空间，点一下立即丝滑探头；\n3. 全新 Apple 极简悬浮消息框，支持待办提醒（联动提醒待办动画）与定时休息提醒（联动喝水动画，30/45/60分钟可调，支持推迟 10 分钟）；\n4. 完整保留 v1.0.11 全 14 套 Veo 3.1 16fps 电影级循环动画、苹果三导航界面与软件内 OTA 更新。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.12/qingji-pet-v1.0.12.apk",
-  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.12/qingji-pet-v1.0.12.apk"
+  "versionCode": 14,
+  "versionName": "1.0.13",
+  "releaseNotes": "轻记宠物 v1.0.13 侧边探头与头顶信息框升级：\n1. 独立侧边「探头小熊猫」建模：将小熊猫拖到屏幕左/右边缘或空闲时，自动切换为紧贴边栏只露出小脑袋的探头形态（左右自动镜像），点一下丝滑探出；\n2. 在外面时头顶常驻 Apple 极简对话框：每 7 秒自动轮播实时天气温度（国内免密钥自动定位）、待办提醒、专注与休息提醒，点击对话框即可直达待办/刷新天气/喝水打卡；\n3. 软件内更新下载加固：校验 Content-Length 与 ZIP 完整性、慢节点自动熔断切换 hk.gh-proxy.com。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.13/qingji-pet-v1.0.13.apk",
+  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.13/qingji-pet-v1.0.13.apk"
 }

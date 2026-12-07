@@ -133,8 +133,10 @@ class PetFloatingService : Service() {
 
     private var uiState by mutableStateOf(PetUiState(action = PetActionType.GREETING))
     private var lastInteractMillis = System.currentTimeMillis()
+    private var focusStartMillis = System.currentTimeMillis()
     private var nextRestReminderAt = 0L
     private var lastConfiguredRestMin = -1
+    private var latestWeatherLine: String? = null
     private var petSizeDp by mutableStateOf(110)
     private var windowX = 100
     private var windowY = 400
@@ -150,6 +152,7 @@ class PetFloatingService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         // 刚出来时先自然打一个招呼，再平滑进入待机呼吸
         playSceneAction(PetActionType.GREETING, durationMs = 3_400L)
+        refreshWeatherAsync(force = false)
         startAutonomousLoop()
     }
 
@@ -201,10 +204,44 @@ class PetFloatingService : Service() {
     private fun resetRestTimer(customDelayMs: Long? = null) {
         val mins = prefs.restIntervalMinutes
         lastConfiguredRestMin = mins
+        focusStartMillis = System.currentTimeMillis()
         nextRestReminderAt = when {
             customDelayMs != null -> System.currentTimeMillis() + customDelayMs
             mins <= 0 -> 0L
             else -> System.currentTimeMillis() + mins * 60_000L
+        }
+    }
+
+    private fun refreshWeatherAsync(force: Boolean) {
+        scope.launch {
+            val info = PetWeatherFetcher.getWeather(forceRefresh = force)
+            if (info != null) {
+                latestWeatherLine = info.toShortLine()
+                if (uiState.overheadKind == OverheadDialogKind.WEATHER) {
+                    uiState = uiState.copy(overheadText = latestWeatherLine!!)
+                }
+            } else if (latestWeatherLine == null) {
+                latestWeatherLine = "🌤️ 今日宜专注与好心情"
+                if (uiState.overheadKind == OverheadDialogKind.WEATHER) {
+                    uiState = uiState.copy(overheadText = latestWeatherLine!!)
+                }
+            }
+        }
+    }
+
+    private fun buildOverheadContent(kind: OverheadDialogKind): String {
+        return when (kind) {
+            OverheadDialogKind.WEATHER -> latestWeatherLine ?: "🌤️ 正在获取天气温度..."
+            OverheadDialogKind.TODO -> {
+                val first = prefs.getRecentTodos().firstOrNull()
+                if (first != null) "📋 待办：$first" else "📋 点我记一条今日待办"
+            }
+            OverheadDialogKind.REST -> {
+                val mins = ((System.currentTimeMillis() - focusStartMillis) / 60_000L).coerceAtLeast(1L)
+                val target = prefs.restIntervalMinutes
+                if (target > 0) "💧 已专注 ${mins} 分钟 · 记得喝水歇眼"
+                else "💧 记得多喝温水，放松一下肩颈"
+            }
         }
     }
 
@@ -248,6 +285,9 @@ class PetFloatingService : Service() {
     private fun startAutonomousLoop() {
         scope.launch {
             var nextAutoSwitchAt = System.currentTimeMillis() + 9_500L
+            var nextOverheadRotateAt = System.currentTimeMillis() + 6_500L
+            var nextWeatherRefreshAt = System.currentTimeMillis() + 30 * 60_000L
+            var overheadStep = 0
             var autoStep = 0
             while (true) {
                 delay(250)
@@ -255,6 +295,24 @@ class PetFloatingService : Service() {
                 val cfgRest = prefs.restIntervalMinutes
                 if (cfgRest != lastConfiguredRestMin) {
                     resetRestTimer()
+                }
+
+                // 定时每 30 分钟后台刷新一次实时天气温度
+                if (now >= nextWeatherRefreshAt) {
+                    nextWeatherRefreshAt = now + 30 * 60_000L
+                    refreshWeatherAsync(force = true)
+                }
+
+                // 在外面时每 7 秒自动轮播头顶对话框（天气温度 / 待办提醒 / 休息提醒）
+                if (!uiState.isDockedToEdge && now >= nextOverheadRotateAt) {
+                    val kinds = OverheadDialogKind.entries
+                    val nextKind = kinds[overheadStep % kinds.size]
+                    overheadStep++
+                    uiState = uiState.copy(
+                        overheadKind = nextKind,
+                        overheadText = buildOverheadContent(nextKind),
+                    )
+                    nextOverheadRotateAt = now + 7_000L
                 }
 
                 // 0) 到点自动从边栏探头，弹出休息提醒消息框并播放喝水动画
@@ -476,34 +534,64 @@ class PetFloatingService : Service() {
         overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
     }
 
-    /** 躲进屏幕左/右边栏（缩进 ~62%，只露出一角，不挡屏幕空间）。 */
-    private fun dockToSidebar() {
+    /** 躲进屏幕左/右边栏：切换为独立探头小熊猫建模，紧贴屏幕边缘，几乎不占空间。 */
+    private fun dockToSidebar(forceSide: Int? = null) {
         if (overlayView == null) return
         val width = resources.displayMetrics.widthPixels
         val petPx = dpToPx(petSizeDp + 8)
-        val isLeft = windowX + petPx / 2 < width / 2
+        val isLeft = when {
+            forceSide != null -> forceSide < 0
+            else -> windowX + petPx / 2 < width / 2
+        }
         val side = if (isLeft) -1 else 1
-        val hiddenOffset = (petPx * 0.62f).toInt()
-        val targetX = if (isLeft) -hiddenOffset else (width - petPx + hiddenOffset)
-        uiState = uiState.copy(isDockedToEdge = true, dockSide = side)
+        val peekPx = dpToPx((petSizeDp * 0.68f).toInt() + 8)
+        val targetX = if (isLeft) 0 else (width - peekPx).coerceAtLeast(0)
+        uiState = uiState.copy(
+            isDockedToEdge = true,
+            dockSide = side,
+            showCommandPanel = false,
+            showMenu = false,
+            bubbleText = null,
+        )
+        updateFocusable(false)
         smoothMoveX(targetX, savePrefs = false)
     }
 
-    /** 从边栏丝滑探头回到完整显示位置。 */
+    /** 从边栏丝滑探头回到完整显示位置（同时恢复头顶信息对话框）。 */
     private fun undockFromSidebar() {
         if (!uiState.isDockedToEdge) return
         val width = resources.displayMetrics.widthPixels
-        val marginPx = dpToPx(8)
+        val marginPx = dpToPx(24)
         val petPx = dpToPx(petSizeDp + 8)
         val targetX = if (uiState.dockSide < 0) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
-        uiState = uiState.copy(isDockedToEdge = false)
+        uiState = uiState.copy(
+            isDockedToEdge = false,
+            overheadText = buildOverheadContent(uiState.overheadKind),
+        )
         smoothMoveX(targetX, savePrefs = true)
+    }
+
+    /** 松手判定：拖到屏幕左右边缘（<= 22dp）立即触发探头隐藏模式；留在中间区域则正常展示完整小熊猫+头顶对话框。 */
+    private fun snapOrDockAfterDrag() {
+        val width = resources.displayMetrics.widthPixels
+        val edgeTriggerPx = dpToPx(22)
+        val petPx = dpToPx(petSizeDp + 8)
+        when {
+            windowX <= edgeTriggerPx -> dockToSidebar(forceSide = -1)
+            windowX + petPx >= width - edgeTriggerPx -> dockToSidebar(forceSide = 1)
+            else -> {
+                val isLeft = windowX + petPx / 2 < width / 2
+                uiState = uiState.copy(isDockedToEdge = false, dockSide = if (isLeft) -1 else 1)
+                prefs.lastX = windowX
+                prefs.lastY = windowY
+            }
+        }
     }
 
     /** 松手后基于真实时间做 420ms 缓入缓出平滑贴边（绝无瞬移）。 */
     private fun snapToEdge() {
         val width = resources.displayMetrics.widthPixels
-        val marginPx = dpToPx(8)
+        val marginPx = dpToPx(18)
         val petPx = dpToPx(petSizeDp + 8)
         val isLeft = windowX + petPx / 2 < width / 2
         val targetX = if (isLeft) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
@@ -652,8 +740,15 @@ class PetFloatingService : Service() {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 极简气泡
-            state.bubbleText?.let { text ->
+            // 极简临时回复气泡（或未隐藏在侧边栏时，头顶常驻显示天气温度 / 待办 / 休息提醒对话框）
+            val activeBubble = state.bubbleText
+            val showPermanentOverhead = !state.isDockedToEdge &&
+                activeBubble == null &&
+                state.messageCard == null &&
+                !state.showCommandPanel &&
+                !state.showMenu
+
+            if (activeBubble != null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = OverlayGlassWhite,
@@ -661,7 +756,7 @@ class PetFloatingService : Service() {
                     modifier = Modifier.border(0.5.dp, OverlayBorder, RoundedCornerShape(16.dp)),
                 ) {
                     Text(
-                        text = text,
+                        text = activeBubble,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = OverlayTextPrimary,
@@ -669,6 +764,49 @@ class PetFloatingService : Service() {
                     )
                 }
                 Spacer(Modifier.height(6.dp))
+            } else if (showPermanentOverhead) {
+                val accent = when (state.overheadKind) {
+                    OverheadDialogKind.WEATHER -> OverlayBlue
+                    OverheadDialogKind.TODO -> OverlayGreen
+                    OverheadDialogKind.REST -> OverlayOrange
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = OverlayGlassWhite,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .border(0.75.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            lastInteractMillis = System.currentTimeMillis()
+                            when (state.overheadKind) {
+                                OverheadDialogKind.TODO -> {
+                                    val act = repository.findById("qingji_today")
+                                        ?: PetAction("qingji_today", "今日清单", "com.qingji.todo")
+                                    ActionRouter.route(this@PetFloatingService, act)
+                                }
+                                OverheadDialogKind.WEATHER -> {
+                                    uiState = uiState.copy(overheadText = "🌤️ 正在刷新实时天气...")
+                                    refreshWeatherAsync(force = true)
+                                }
+                                OverheadDialogKind.REST -> {
+                                    playSceneAction(PetActionType.DRINK_WATER, durationMs = 6_000L)
+                                    resetRestTimer()
+                                    uiState = uiState.copy(overheadText = "💧 真棒！已重新开始专注计时")
+                                }
+                            }
+                        },
+                ) {
+                    Text(
+                        text = state.overheadText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = OverlayTextPrimary,
+                        maxLines = 2,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
             }
 
             // 单击指令面板（Apple 极简磨砂卡 + 横滑快捷芯片）
@@ -874,12 +1012,12 @@ class PetFloatingService : Service() {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 红熊猫本体：拖动（带 3D 倾斜）+ 单击 / 双击 / 长按（躲边栏时半透明轻靠，点一下立即丝滑探头）
+            // 红熊猫本体：躲边栏时渲染独立探头小熊猫建模（只露小脑袋）；在外面时渲染完整 14 套 Veo 3.1 动画
+            val boxSizeDp = if (state.isDockedToEdge) (petSizeDp * 0.68f).toInt().dp else petSizeDp.dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(petSizeDp.dp)
-                    .alpha(if (state.isDockedToEdge) 0.88f else 1f)
+                    .size(boxSizeDp)
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = {
@@ -892,12 +1030,12 @@ class PetFloatingService : Service() {
                             onDragEnd = {
                                 isDragging = false
                                 uiState = uiState.copy(dragTilt = 0f)
-                                snapToEdge()
+                                snapOrDockAfterDrag()
                             },
                             onDragCancel = {
                                 isDragging = false
                                 uiState = uiState.copy(dragTilt = 0f)
-                                snapToEdge()
+                                snapOrDockAfterDrag()
                             },
                         ) { change, dragAmount ->
                             change.consume()
@@ -952,7 +1090,11 @@ class PetFloatingService : Service() {
                         )
                     },
             ) {
-                PetAvatar(state = state, size = petSizeDp.dp)
+                if (state.isDockedToEdge) {
+                    PetPeekAvatar(dockSide = state.dockSide, size = boxSizeDp)
+                } else {
+                    PetAvatar(state = state, size = petSizeDp.dp)
+                }
             }
         }
     }
