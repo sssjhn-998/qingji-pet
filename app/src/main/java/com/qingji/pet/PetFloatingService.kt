@@ -146,6 +146,7 @@ class PetFloatingService : Service() {
     private var nextRestReminderAt = 0L
     private var lastConfiguredRestMin = -1
     private var latestWeatherLine: String? = null
+    private var latestTodoSummary: TodoBridgeSummary = TodoBridgeSummary(0, null, false)
     private var petSizeDp by mutableStateOf(110)
     private var windowX = 100
     private var windowY = 400
@@ -162,6 +163,7 @@ class PetFloatingService : Service() {
         // 刚出来时先自然打一个招呼，再平滑进入待机呼吸
         playSceneAction(PetActionType.GREETING, durationMs = 3_400L)
         refreshWeatherAsync(force = false)
+        refreshTodosAsync()
         startAutonomousLoop()
     }
 
@@ -274,16 +276,26 @@ class PetFloatingService : Service() {
         }
     }
 
+    private fun refreshTodosAsync() {
+        scope.launch {
+            latestTodoSummary = TodoSyncReader.fetchSummary(this@PetFloatingService, prefs)
+            if (uiState.overheadKind == OverheadDialogKind.TODO_COUNT || uiState.overheadKind == OverheadDialogKind.TODO_NEXT) {
+                uiState = uiState.copy(overheadText = buildOverheadContent(uiState.overheadKind))
+            }
+        }
+    }
+
     private fun buildOverheadContent(kind: OverheadDialogKind): String {
-        val todos = prefs.getRecentTodos()
+        val summary = latestTodoSummary
         return when (kind) {
             OverheadDialogKind.WEATHER -> latestWeatherLine ?: "🌤️ 正在获取当地天气温度..."
             OverheadDialogKind.TODO_COUNT -> {
-                if (todos.isNotEmpty()) "📋 今天还有 ${todos.size} 条待办事项"
-                else "📋 今日暂无记录待办，点我记一条"
+                if (summary.todayPendingCount > 0) "📋 今天还有 ${summary.todayPendingCount} 条待办事项"
+                else if (summary.fromQingJiTodoApp) "📋 今天待办已全部完成啦～"
+                else "📋 点我说话记一条待办（需待办端开放同步）"
             }
             OverheadDialogKind.TODO_NEXT -> {
-                val first = todos.firstOrNull()
+                val first = summary.nearestTodoTitle
                 if (first != null) "📌 最近待办：$first"
                 else "📌 点我说话，帮你记下最近日程"
             }
@@ -337,6 +349,7 @@ class PetFloatingService : Service() {
             var nextAutoSwitchAt = System.currentTimeMillis() + 9_500L
             var nextOverheadRotateAt = System.currentTimeMillis() + 6_500L
             var nextWeatherRefreshAt = System.currentTimeMillis() + 30 * 60_000L
+            var nextTodoRefreshAt = System.currentTimeMillis() + 30_000L
             var overheadStep = 0
             var autoStep = 0
             while (true) {
@@ -345,6 +358,12 @@ class PetFloatingService : Service() {
                 val cfgRest = prefs.restIntervalMinutes
                 if (cfgRest != lastConfiguredRestMin) {
                     resetRestTimer()
+                }
+
+                // 每 30 秒后台同步一次轻记待办数据
+                if (now >= nextTodoRefreshAt) {
+                    nextTodoRefreshAt = now + 30_000L
+                    refreshTodosAsync()
                 }
 
                 // 定时每 30 分钟后台刷新一次实时天气温度
@@ -604,7 +623,11 @@ class PetFloatingService : Service() {
         overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
     }
 
-    /** 躲进屏幕左/右边栏：切换为独立探头小熊猫建模，紧贴屏幕边缘，几乎不占空间。 */
+    /**
+     * 躲进屏幕左/右边栏：
+     * 先让完整小熊猫平滑滑到屏幕边缘，贴边后再瞬间切为静止的单耳探头形态，
+     * 绝不在屏幕中间出现孤立的耳朵，躲好后完全静止不动。
+     */
     private fun dockToSidebar(forceSide: Int? = null) {
         if (overlayView == null) return
         val width = resources.displayMetrics.widthPixels
@@ -614,17 +637,43 @@ class PetFloatingService : Service() {
             else -> windowX + petPx / 2 < width / 2
         }
         val side = if (isLeft) -1 else 1
+        val edgeFullX = if (isLeft) 0 else (width - petPx).coerceAtLeast(0)
         val peekPx = dpToPx((petSizeDp * 0.56f).toInt() + 4)
-        val targetX = if (isLeft) 0 else (width - peekPx).coerceAtLeast(0)
+        val finalPeekX = if (isLeft) 0 else (width - peekPx).coerceAtLeast(0)
+
         uiState = uiState.copy(
-            isDockedToEdge = true,
-            dockSide = side,
             showCommandPanel = false,
             showMenu = false,
             bubbleText = null,
+            messageCard = null,
+            dockSide = side,
         )
         updateFocusable(false)
-        smoothMoveX(targetX, savePrefs = false)
+
+        val startX = windowX
+        snapJob?.cancel()
+        snapJob = scope.launch {
+            // 1) 若尚未紧贴边缘，先让完整小熊猫平滑移到边缘
+            if (kotlin.math.abs(startX - edgeFullX) > dpToPx(6)) {
+                val durationMs = 280f
+                val startTime = SystemClock.uptimeMillis()
+                while (true) {
+                    val elapsed = (SystemClock.uptimeMillis() - startTime).toFloat()
+                    val t = (elapsed / durationMs).coerceIn(0f, 1f)
+                    val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
+                    windowX = (startX + (edgeFullX - startX) * eased).toInt()
+                    params.x = windowX
+                    overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
+                    if (t >= 1f) break
+                    delay(16)
+                }
+            }
+            // 2) 到达边缘后再切为静止单耳探头并紧贴屏幕最边沿
+            windowX = finalPeekX
+            params.x = windowX
+            uiState = uiState.copy(isDockedToEdge = true, dockSide = side)
+            overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
+        }
     }
 
     /** 从边栏丝滑探头回到完整显示位置（同时恢复头顶信息对话框）。 */
@@ -732,6 +781,7 @@ class PetFloatingService : Service() {
             val extractedTodo = action.extras["text"]?.takeIf { it.isNotBlank() }
             if (action.actionId == "qingji_new" && extractedTodo != null) {
                 prefs.addRecentTodo(extractedTodo)
+                refreshTodosAsync()
             }
             val ok = ActionRouter.route(this@PetFloatingService, action)
             val reply = when {

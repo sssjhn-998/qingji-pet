@@ -317,24 +317,13 @@ fun PetAvatar(state: PetUiState, size: Dp, modifier: Modifier = Modifier) {
 }
 
 /**
- * 侧边栏专用「探头小熊猫」建模渲染：
- * - 使用独立的侧身探头图（panda_peek.png），只露出圆圆的小脑袋、尖耳朵与一点围兜；
- * - 停靠左边栏时自动水平镜像，停靠右边栏时朝左探头；
- * - 附带 60fps 轻柔呼吸与好奇微探动效，绝不挡屏幕空间。
+ * 侧边栏专用「探头小熊猫」静止形态：
+ * - 只露出毛茸茸的一只尖耳朵和一点头，停靠左边栏自动水平镜像；
+ * - 躲起来后完全静止不动，不晃动、不耗电、不打扰视线。
  */
 @Composable
 fun PetPeekAvatar(dockSide: Int, size: Dp, modifier: Modifier = Modifier) {
-    val infinite = rememberInfiniteTransition(label = "peek_60fps")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = TWO_PI,
-        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
-        label = "peek_phase",
-    )
-    val peekBob = sin(phase) * 0.035f
-    val peekTilt = sin(phase * 0.5f) * 3.2f
     val mirrorX = if (dockSide < 0) -1f else 1f
-
     Box(
         modifier = modifier.size(size),
         contentAlignment = if (dockSide < 0) Alignment.CenterStart else Alignment.CenterEnd,
@@ -346,11 +335,7 @@ fun PetPeekAvatar(dockSide: Int, size: Dp, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = mirrorX * (1f + sin(phase) * 0.015f)
-                    scaleY = 1f - sin(phase) * 0.012f
-                    translationX = size.toPx() * peekBob * (-mirrorX)
-                    rotationZ = peekTilt * mirrorX
-                    transformOrigin = TransformOrigin(if (dockSide < 0) 0f else 1f, 0.5f)
+                    scaleX = mirrorX
                 },
         )
     }

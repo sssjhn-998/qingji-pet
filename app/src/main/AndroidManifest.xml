@@ -14,6 +14,7 @@
     <!-- Android 11+ 包可见性：ActionRouter 需要查询/启动白名单里的 App -->
     <queries>
         <package android:name="com.qingji.todo" />
+        <package android:name="com.qingji.todo.love" />
         <package android:name="com.tencent.mm" />
         <package android:name="com.eg.android.AlipayGphone" />
         <package android:name="com.autonavi.minimap" />
