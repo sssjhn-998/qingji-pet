@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "1.0.17",
-  "releaseNotes": "轻记宠物 v1.0.17 修复与跨应用待办桥接：\n1. 修复隐藏时耳朵先在屏幕中间闪现的问题：先让完整小熊猫滑到边缘再切单耳探头，躲好后完全静止不动；\n2. 新增跨应用待办读取桥（TodoSyncReader），支持通过只读 ContentProvider 读取轻记待办的真实今日未完成条数与最近待办内容（配套轻记待办开放 petbridge 后自动生效）。",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.17/qingji-pet-v1.0.17.apk",
-  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.17/qingji-pet-v1.0.17.apk"
+  "versionCode": 19,
+  "versionName": "1.0.18",
+  "releaseNotes": "轻记宠物 v1.0.18 贴心文案优化：\n- 修复刚专注 2 分钟就催“起来伸懒腰”的夸张提示，改为按真实专注时长分级陪伴（<5分钟安静陪伴 / 5~20分钟鼓励保持状态 / 20分钟以上显示距下次休息倒计时 / 达到设定周期再提醒伸懒腰）；\n- 夜间 22:00 后自动切换为温柔的晚安护眼提醒；\n- 完整包含贴边静止单耳隐藏与跨应用待办读取桥。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.18/qingji-pet-v1.0.18.apk",
+  "chinaMirrorUrl": "https://hk.gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.18/qingji-pet-v1.0.18.apk"
 }

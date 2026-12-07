@@ -300,10 +300,20 @@ class PetFloatingService : Service() {
                 else "📌 点我说话，帮你记下最近日程"
             }
             OverheadDialogKind.REST -> {
-                val mins = ((System.currentTimeMillis() - focusStartMillis) / 60_000L).coerceAtLeast(1L)
-                "🧘 已专注 ${mins} 分钟，起来伸个懒腰吧"
+                val mins = ((System.currentTimeMillis() - focusStartMillis) / 60_000L).coerceAtLeast(0L)
+                val target = prefs.restIntervalMinutes.takeIf { it > 0 } ?: 45
+                when {
+                    mins < 5L -> "✨ 刚进入状态，团团安静陪你～"
+                    mins < 20L -> "✨ 已专注 ${mins} 分钟，状态很不错～"
+                    mins < target -> "⏱️ 已专注 ${mins} 分钟，距休息还有 ${target - mins} 分钟"
+                    else -> "🧘 已专注 ${mins} 分钟啦，起来伸个懒腰吧～"
+                }
             }
-            OverheadDialogKind.WATER -> "💧 喝水提醒：记得喝口温水，护眼润喉～"
+            OverheadDialogKind.WATER -> {
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                if (hour >= 22 || hour < 6) "🌙 夜深啦，注意护眼早点休息哦～"
+                else "💧 记得时不时喝口温水，护眼润喉～"
+            }
         }
     }
 
