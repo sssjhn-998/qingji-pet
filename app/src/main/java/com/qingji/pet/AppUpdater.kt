@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipFile
 
 /**
  * 远程升级接口（软件内自动检测 + 软件内直连下载 + FileProvider 原地安装，绝不跳转浏览器）。
@@ -232,10 +233,12 @@ object AppUpdater {
                         continue
                     }
                     val total = conn.contentLengthLong
+                    val startMs = System.currentTimeMillis()
                     var downloaded = 0L
                     var lastEmit = 0L
                     var checkedHeader = false
                     var validApk = true
+                    var tooSlow = false
 
                     conn.inputStream.use { input ->
                         FileOutputStream(tempFile).use { output ->
@@ -254,6 +257,12 @@ object AppUpdater {
                                 output.write(buf, 0, n)
                                 downloaded += n
                                 val now = System.currentTimeMillis()
+                                // 若持续超过 8 秒且均速低于 25 KB/s，主动放弃该慢节点切换下一节点
+                                val elapsed = now - startMs
+                                if (elapsed >= 8_000L && downloaded * 1000L / elapsed < 25 * 1024L) {
+                                    tooSlow = true
+                                    break
+                                }
                                 if (now - lastEmit >= 120L || (total > 0L && downloaded >= total)) {
                                     lastEmit = now
                                     val frac = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
@@ -265,9 +274,15 @@ object AppUpdater {
                         }
                     }
 
-                    if (!validApk || downloaded < 200_000L) {
+                    val truncated = total > 0L && downloaded != total
+                    val zipIntact = !tooSlow && validApk && !truncated && downloaded >= 200_000L && isValidApkZip(tempFile)
+                    if (!zipIntact) {
                         tempFile.delete()
-                        lastError = "下载节点返回异常文件，已自动切换备用节点"
+                        lastError = when {
+                            tooSlow -> "当前镜像节点过慢，已自动切换备用节点"
+                            truncated -> "下载中途断开导致文件不完整，已自动切换备用节点"
+                            else -> "下载节点返回异常文件，已自动切换备用节点"
+                        }
                         continue
                     }
 
@@ -289,6 +304,16 @@ object AppUpdater {
             }
         }
         Result.failure(IllegalStateException(lastError))
+    }
+
+    private fun isValidApkZip(file: File): Boolean {
+        return try {
+            ZipFile(file).use { z ->
+                z.getEntry("AndroidManifest.xml") != null && z.getEntry("classes.dex") != null
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** 通过 FileProvider 在软件内直接拉起系统安装器覆盖安装（不跳转浏览器）。 */
