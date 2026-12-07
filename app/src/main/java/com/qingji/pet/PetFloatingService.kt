@@ -10,6 +10,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +82,11 @@ private val OverlayBorder = Color(0x1A000000)
 private val OverlayChipBg = Color(0xFFF2F2F7)
 private val OverlayDivider = Color(0xFFE5E5EA)
 private val OverlayBlue = Color(0xFF007AFF)
+private val OverlayBlueBg = Color(0xFFEAF3FF)
+private val OverlayOrange = Color(0xFFFF9500)
+private val OverlayOrangeBg = Color(0xFFFFF4E5)
+private val OverlayGreen = Color(0xFF34C759)
+private val OverlayGreenBg = Color(0xFFEAF9EE)
 private val OverlayRed = Color(0xFFFF3B30)
 private val OverlayTextPrimary = Color(0xFF1C1C1E)
 private val OverlayTextSecondary = Color(0xFF8E8E93)
@@ -99,9 +108,11 @@ class PetFloatingService : Service() {
     companion object {
         const val ACTION_STOP_PET = "com.qingji.pet.ACTION_STOP_PET"
         const val ACTION_PLAY_POSE = "com.qingji.pet.ACTION_PLAY_POSE"
+        const val ACTION_SHOW_DEMO_MESSAGE = "com.qingji.pet.ACTION_SHOW_DEMO_MESSAGE"
         const val EXTRA_POSE_NAME = "pose_name"
         const val CHANNEL_ID = "pet_channel"
         const val NOTIFICATION_ID = 1001
+        private const val IDLE_TO_DOCK_MS = 12_000L
         private const val IDLE_TO_SLEEP_MS = 35_000L
 
         @Volatile
@@ -122,6 +133,8 @@ class PetFloatingService : Service() {
 
     private var uiState by mutableStateOf(PetUiState(action = PetActionType.GREETING))
     private var lastInteractMillis = System.currentTimeMillis()
+    private var nextRestReminderAt = 0L
+    private var lastConfiguredRestMin = -1
     private var petSizeDp by mutableStateOf(110)
     private var windowX = 100
     private var windowY = 400
@@ -133,6 +146,7 @@ class PetFloatingService : Service() {
         petSizeDp = prefs.petSizeDp
         repository = ActionRepository(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        resetRestTimer()
         startForeground(NOTIFICATION_ID, buildNotification())
         // 刚出来时先自然打一个招呼，再平滑进入待机呼吸
         playSceneAction(PetActionType.GREETING, durationMs = 3_400L)
@@ -141,6 +155,12 @@ class PetFloatingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_PET) {
+            prefs.petWantedRunning = false
+            PetKeepAlive.cancelRevive(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -149,10 +169,21 @@ class PetFloatingService : Service() {
             val poseName = intent.getStringExtra(EXTRA_POSE_NAME)
             val target = PetActionType.entries.firstOrNull { it.name == poseName }
             if (target != null) {
+                undockFromSidebar()
                 playSceneAction(target, durationMs = (target.cycleDurationMs * 2L).coerceAtLeast(6_000L))
             }
+        } else if (intent?.action == ACTION_SHOW_DEMO_MESSAGE) {
+            showReminderMessageBox(preferTodo = true)
         }
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // 参考轻记待办防划掉后台机制：用户划掉最近任务后 1.2 秒自动拉起复活
+        if (prefs.keepAliveEnabled && prefs.petWantedRunning && !prefs.isHiddenNow) {
+            PetKeepAlive.scheduleRevive(this, 1_200L)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -165,6 +196,16 @@ class PetFloatingService : Service() {
         lifecycleOwner?.handleDestroy()
         scope.coroutineContext[Job]?.cancel()
         super.onDestroy()
+    }
+
+    private fun resetRestTimer(customDelayMs: Long? = null) {
+        val mins = prefs.restIntervalMinutes
+        lastConfiguredRestMin = mins
+        nextRestReminderAt = when {
+            customDelayMs != null -> System.currentTimeMillis() + customDelayMs
+            mins <= 0 -> 0L
+            else -> System.currentTimeMillis() + mins * 60_000L
+        }
     }
 
     // ---------- 通知 ----------
@@ -193,8 +234,8 @@ class PetFloatingService : Service() {
             @Suppress("DEPRECATION") Notification.Builder(this)
         }
         return builder
-            .setContentTitle("轻记宠物 · 红熊猫团团在桌面上")
-            .setContentText("点我回到设置，通知栏按钮可随时停止")
+            .setContentTitle("轻记宠物 · 红熊猫团团后台守护中")
+            .setContentText("空闲自动躲在边栏，有待办与休息提醒会探头通知")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(openApp)
             .addAction(Notification.Action.Builder(null, "停止宠物", stopIntent).build())
@@ -211,14 +252,39 @@ class PetFloatingService : Service() {
             while (true) {
                 delay(250)
                 val now = System.currentTimeMillis()
-                val busy = isDragging || uiState.showCommandPanel || uiState.showMenu
+                val cfgRest = prefs.restIntervalMinutes
+                if (cfgRest != lastConfiguredRestMin) {
+                    resetRestTimer()
+                }
+
+                // 0) 到点自动从边栏探头，弹出休息提醒消息框并播放喝水动画
+                if (nextRestReminderAt > 0L && now >= nextRestReminderAt &&
+                    !uiState.showCommandPanel && !uiState.showMenu && uiState.messageCard == null
+                ) {
+                    resetRestTimer()
+                    showRestReminderCard(cfgRest.coerceAtLeast(30))
+                    continue
+                }
+
+                val busy = isDragging || uiState.showCommandPanel || uiState.showMenu || uiState.messageCard != null
                 if (busy) continue
+
+                val idleFor = now - lastInteractMillis
+
+                // 0.5) 空闲超过 12 秒自动躲进屏幕左右边栏，免得挡住空间
+                val canAutoDock = prefs.autoEdgeHide &&
+                    !uiState.isDockedToEdge &&
+                    uiState.bubbleText == null &&
+                    now >= actionHoldUntilMillis &&
+                    idleFor > IDLE_TO_DOCK_MS
+                if (canAutoDock) {
+                    dockToSidebar()
+                }
 
                 // 1) 正在播放显式场景动作（如打招呼、伸懒腰、思考、提醒待办、庆祝）时保持稳定
                 if (now < actionHoldUntilMillis) continue
 
                 // 2) 超过 35 秒无交互，平滑过渡进入睡觉/打盹
-                val idleFor = now - lastInteractMillis
                 if (idleFor > IDLE_TO_SLEEP_MS) {
                     if (uiState.action != PetActionType.SLEEPING) {
                         uiState = uiState.copy(action = PetActionType.SLEEPING)
@@ -299,6 +365,60 @@ class PetFloatingService : Service() {
         }
     }
 
+    private fun showRestReminderCard(minutes: Int) {
+        lastInteractMillis = System.currentTimeMillis()
+        undockFromSidebar()
+        playSceneAction(PetActionType.DRINK_WATER, durationMs = 10_000L)
+        uiState = uiState.copy(
+            showCommandPanel = false,
+            showMenu = false,
+            bubbleText = null,
+            messageCard = PetMessageCard(
+                category = MessageCategory.REST_REMINDER,
+                badge = "休息提醒",
+                title = "该休息一下啦",
+                body = "已经专注 $minutes 分钟啦，起身伸个懒腰、喝口温水、眺望远处 20 秒吧～",
+                primaryLabel = "知道了",
+                secondaryLabel = "推迟 10 分钟",
+            ),
+        )
+    }
+
+    private fun showReminderMessageBox(preferTodo: Boolean = true) {
+        lastInteractMillis = System.currentTimeMillis()
+        undockFromSidebar()
+        playSceneAction(PetActionType.REMIND_TODO, durationMs = 10_000L)
+        val todos = prefs.getRecentTodos()
+        val card = if (preferTodo && todos.isNotEmpty()) {
+            val preview = todos.take(3).joinToString("\n") { "· $it" }
+            PetMessageCard(
+                category = MessageCategory.TODO_REMINDER,
+                badge = "待办提醒",
+                title = "团团帮你记着这些事",
+                body = preview,
+                primaryLabel = "打开轻记待办",
+                secondaryLabel = "知道了",
+            )
+        } else {
+            val restMin = prefs.restIntervalMinutes
+            val restTip = if (restMin > 0) "每 $restMin 分钟会探头提醒你喝水休息" else "可在设置中开启定时休息提醒"
+            PetMessageCard(
+                category = MessageCategory.TODO_REMINDER,
+                badge = "待办 & 休息提醒",
+                title = "消息框已就绪",
+                body = "点我直接说“明天早上9点开会”，我会把待办记在这里并直达轻记待办。\n$restTip～",
+                primaryLabel = "打开轻记待办",
+                secondaryLabel = "知道了",
+            )
+        }
+        uiState = uiState.copy(
+            showMenu = false,
+            showCommandPanel = false,
+            bubbleText = null,
+            messageCard = card,
+        )
+    }
+
     // ---------- 悬浮窗 ----------
 
     private fun showOverlay() {
@@ -320,7 +440,7 @@ class PetFloatingService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -336,9 +456,11 @@ class PetFloatingService : Service() {
         val view = overlayView ?: return
         params.flags = if (focusable) {
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         } else {
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
         @Suppress("DEPRECATION")
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -354,13 +476,43 @@ class PetFloatingService : Service() {
         overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
     }
 
+    /** 躲进屏幕左/右边栏（缩进 ~62%，只露出一角，不挡屏幕空间）。 */
+    private fun dockToSidebar() {
+        if (overlayView == null) return
+        val width = resources.displayMetrics.widthPixels
+        val petPx = dpToPx(petSizeDp + 8)
+        val isLeft = windowX + petPx / 2 < width / 2
+        val side = if (isLeft) -1 else 1
+        val hiddenOffset = (petPx * 0.62f).toInt()
+        val targetX = if (isLeft) -hiddenOffset else (width - petPx + hiddenOffset)
+        uiState = uiState.copy(isDockedToEdge = true, dockSide = side)
+        smoothMoveX(targetX, savePrefs = false)
+    }
+
+    /** 从边栏丝滑探头回到完整显示位置。 */
+    private fun undockFromSidebar() {
+        if (!uiState.isDockedToEdge) return
+        val width = resources.displayMetrics.widthPixels
+        val marginPx = dpToPx(8)
+        val petPx = dpToPx(petSizeDp + 8)
+        val targetX = if (uiState.dockSide < 0) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
+        uiState = uiState.copy(isDockedToEdge = false)
+        smoothMoveX(targetX, savePrefs = true)
+    }
+
     /** 松手后基于真实时间做 420ms 缓入缓出平滑贴边（绝无瞬移）。 */
     private fun snapToEdge() {
         val width = resources.displayMetrics.widthPixels
         val marginPx = dpToPx(8)
         val petPx = dpToPx(petSizeDp + 8)
+        val isLeft = windowX + petPx / 2 < width / 2
+        val targetX = if (isLeft) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
+        uiState = uiState.copy(isDockedToEdge = false, dockSide = if (isLeft) -1 else 1)
+        smoothMoveX(targetX, savePrefs = true)
+    }
+
+    private fun smoothMoveX(targetX: Int, savePrefs: Boolean) {
         val startX = windowX
-        val targetX = if (windowX + petPx / 2 < width / 2) marginPx else (width - petPx - marginPx).coerceAtLeast(marginPx)
         snapJob?.cancel()
         snapJob = scope.launch {
             val durationMs = 420f
@@ -368,7 +520,6 @@ class PetFloatingService : Service() {
             while (true) {
                 val elapsed = (SystemClock.uptimeMillis() - startTime).toFloat()
                 val t = (elapsed / durationMs).coerceIn(0f, 1f)
-                // smootherstep 缓入缓出
                 val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
                 windowX = (startX + (targetX - startX) * eased).toInt()
                 params.x = windowX
@@ -379,8 +530,10 @@ class PetFloatingService : Service() {
             windowX = targetX
             params.x = windowX
             overlayView?.let { try { windowManager.updateViewLayout(it, params) } catch (_: Exception) {} }
-            prefs.lastX = windowX
-            prefs.lastY = windowY
+            if (savePrefs) {
+                prefs.lastX = windowX
+                prefs.lastY = windowY
+            }
         }
     }
 
@@ -418,8 +571,11 @@ class PetFloatingService : Service() {
                 uiState = uiState.copy(bubbleText = null)
                 return@launch
             }
-            val ok = ActionRouter.route(this@PetFloatingService, action)
             val extractedTodo = action.extras["text"]?.takeIf { it.isNotBlank() }
+            if (action.actionId == "qingji_new" && extractedTodo != null) {
+                prefs.addRecentTodo(extractedTodo)
+            }
+            val ok = ActionRouter.route(this@PetFloatingService, action)
             val reply = when {
                 !ok -> "打不开「${action.title}」"
                 !response.reply.isNullOrBlank() -> response.reply
@@ -461,10 +617,41 @@ class PetFloatingService : Service() {
     private fun PetOverlay() {
         val state = uiState
         var input by remember { mutableStateOf("") }
+        val align = if (state.dockSide < 0) Alignment.Start else Alignment.End
         Column(
-            horizontalAlignment = Alignment.End,
+            horizontalAlignment = align,
             modifier = Modifier.padding(4.dp),
         ) {
+            // Apple 极简悬浮消息框（待办提醒 / 休息提醒）
+            state.messageCard?.let { card ->
+                PetMessageCardView(
+                    card = card,
+                    onPrimary = {
+                        if (card.category == MessageCategory.TODO_REMINDER) {
+                            val act = repository.findById("qingji_today")
+                                ?: PetAction("qingji_today", "今日清单", "com.qingji.todo")
+                            ActionRouter.route(this@PetFloatingService, act)
+                        }
+                        lastInteractMillis = System.currentTimeMillis()
+                        uiState = uiState.copy(messageCard = null)
+                    },
+                    onSecondary = {
+                        lastInteractMillis = System.currentTimeMillis()
+                        if (card.category == MessageCategory.REST_REMINDER) {
+                            resetRestTimer(customDelayMs = 10 * 60_000L)
+                            uiState = uiState.copy(messageCard = null, bubbleText = "好嘞，10 分钟后再提醒你休息～")
+                            scope.launch {
+                                delay(2600)
+                                uiState = uiState.copy(bubbleText = null)
+                            }
+                        } else {
+                            uiState = uiState.copy(messageCard = null)
+                        }
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
             // 极简气泡
             state.bubbleText?.let { text ->
                 Surface(
@@ -646,6 +833,15 @@ class PetFloatingService : Service() {
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
+                        OverlayMenuItem("查看待办 / 休息消息") {
+                            showReminderMessageBox(preferTodo = true)
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
+                        OverlayMenuItem(if (state.isDockedToEdge) "从边栏出来玩" else "躲到边栏里") {
+                            uiState = uiState.copy(showMenu = false)
+                            if (state.isDockedToEdge) undockFromSidebar() else dockToSidebar()
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
                         OverlayMenuItem("变大 / 变小（${petSizeDp}dp）") {
                             petSizeDp = if (petSizeDp >= 130) 90 else petSizeDp + 20
                             prefs.petSizeDp = petSizeDp
@@ -654,6 +850,8 @@ class PetFloatingService : Service() {
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
                         OverlayMenuItem("隐藏 1 小时") {
+                            prefs.petWantedRunning = false
+                            PetKeepAlive.cancelRevive(this@PetFloatingService)
                             prefs.hiddenUntilMillis = System.currentTimeMillis() + 60 * 60 * 1000L
                             stopSelf()
                         }
@@ -667,6 +865,8 @@ class PetFloatingService : Service() {
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = OverlayDivider)
                         OverlayMenuItem("退出宠物", destructive = true) {
+                            prefs.petWantedRunning = false
+                            PetKeepAlive.cancelRevive(this@PetFloatingService)
                             stopSelf()
                         }
                     }
@@ -674,15 +874,19 @@ class PetFloatingService : Service() {
                 Spacer(Modifier.height(8.dp))
             }
 
-            // 红熊猫本体：拖动（带 3D 倾斜）+ 单击 / 双击 / 长按
+            // 红熊猫本体：拖动（带 3D 倾斜）+ 单击 / 双击 / 长按（躲边栏时半透明轻靠，点一下立即丝滑探头）
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(petSizeDp.dp)
+                    .alpha(if (state.isDockedToEdge) 0.88f else 1f)
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = {
                                 isDragging = true
+                                if (uiState.isDockedToEdge) {
+                                    uiState = uiState.copy(isDockedToEdge = false)
+                                }
                                 wakeIfSleeping()
                             },
                             onDragEnd = {
@@ -708,18 +912,25 @@ class PetFloatingService : Service() {
                         detectTapGestures(
                             onTap = {
                                 val woke = wakeIfSleeping()
+                                if (uiState.isDockedToEdge) {
+                                    undockFromSidebar()
+                                    if (!woke) playSceneAction(PetActionType.GREETING, durationMs = 3_200L)
+                                    return@detectTapGestures
+                                }
                                 if (!woke) {
                                     playSceneAction(PetActionType.GREETING, durationMs = 3_200L)
                                 }
                                 uiState = uiState.copy(
                                     showCommandPanel = true,
                                     showMenu = false,
+                                    messageCard = null,
                                     bubbleText = null,
                                 )
                                 updateFocusable(true)
                             },
                             onDoubleTap = {
                                 lastInteractMillis = System.currentTimeMillis()
+                                undockFromSidebar()
                                 playSceneAction(PetActionType.REMIND_TODO, durationMs = 3_600L)
                                 val action = repository.findById("qingji_today")
                                     ?: PetAction("qingji_today", "今日清单", "com.qingji.todo")
@@ -734,13 +945,118 @@ class PetFloatingService : Service() {
                             },
                             onLongPress = {
                                 wakeIfSleeping()
-                                uiState = uiState.copy(showMenu = true, showCommandPanel = false)
+                                undockFromSidebar()
+                                uiState = uiState.copy(showMenu = true, showCommandPanel = false, messageCard = null)
                                 updateFocusable(false)
                             },
                         )
                     },
             ) {
                 PetAvatar(state = state, size = petSizeDp.dp)
+            }
+        }
+    }
+
+    @Composable
+    private fun PetMessageCardView(
+        card: PetMessageCard,
+        onPrimary: () -> Unit,
+        onSecondary: () -> Unit,
+    ) {
+        val (badgeBg, badgeColor) = when (card.category) {
+            MessageCategory.TODO_REMINDER -> OverlayBlueBg to OverlayBlue
+            MessageCategory.REST_REMINDER -> OverlayOrangeBg to OverlayOrange
+            MessageCategory.TIP -> OverlayGreenBg to OverlayGreen
+        }
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = OverlayGlassWhite,
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .width(276.dp)
+                .border(0.5.dp, OverlayBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(badgeBg)
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = card.badge,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = badgeColor,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "关闭",
+                        fontSize = 12.sp,
+                        color = OverlayTextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onSecondary)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = card.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OverlayTextPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = card.body,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = OverlayTextPrimary.copy(alpha = 0.82f),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Button(
+                        onClick = onPrimary,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = badgeColor,
+                            contentColor = Color.White,
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp),
+                    ) {
+                        Text(card.primaryLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    card.secondaryLabel?.let { sec ->
+                        Button(
+                            onClick = onSecondary,
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OverlayChipBg,
+                                contentColor = OverlayTextPrimary,
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp),
+                        ) {
+                            Text(sec, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
             }
         }
     }

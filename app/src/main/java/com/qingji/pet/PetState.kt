@@ -33,13 +33,31 @@ enum class PetActionType(
     TIRED("疲惫", "深夜陪伴 / 久坐提醒", PetMood.IDLE),
 }
 
+/** 小熊猫悬浮消息框类别（待办提醒 / 休息提醒 / 贴心提示）。 */
+enum class MessageCategory { TODO_REMINDER, REST_REMINDER, TIP }
+
+/** 悬浮消息框数据模型。 */
+data class PetMessageCard(
+    val category: MessageCategory,
+    val badge: String,
+    val title: String,
+    val body: String,
+    val primaryLabel: String = "知道了",
+    val secondaryLabel: String? = null,
+)
+
 /** 悬浮窗与预览室共用的宠物运行时状态。 */
 data class PetUiState(
     /** 当前激活的 14 选 1 场景动作（后台异步解码，切换时 0.65~0.80s 平滑过渡） */
     val action: PetActionType = PetActionType.IDLE_BREATHE,
     /** 拖动时的水平倾斜方向（-1..1），用于极克制的倾斜反馈 */
     val dragTilt: Float = 0f,
+    /** 是否正躲在屏幕左右边栏里（不挡屏幕空间） */
+    val isDockedToEdge: Boolean = false,
+    /** 停靠边栏方向：-1 左边栏，+1 右边栏 */
+    val dockSide: Int = 1,
     val bubbleText: String? = null,
+    val messageCard: PetMessageCard? = null,
     val showCommandPanel: Boolean = false,
     val showMenu: Boolean = false,
 ) {

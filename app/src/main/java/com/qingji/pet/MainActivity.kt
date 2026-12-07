@@ -54,6 +54,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,6 +140,9 @@ class MainActivity : ComponentActivity() {
     private var notifyOk by mutableStateOf(false)
     private var batteryOk by mutableStateOf(false)
     private var petRunning by mutableStateOf(false)
+    private var keepAliveEnabled by mutableStateOf(true)
+    private var autoEdgeHide by mutableStateOf(true)
+    private var restIntervalMin by mutableIntStateOf(45)
 
     private var aiKind by mutableStateOf(AiBridgeFactory.LOCAL)
     private var llmBaseUrl by mutableStateOf("")
@@ -165,6 +170,9 @@ class MainActivity : ComponentActivity() {
         prefs = PetPrefs(this)
         repository = ActionRepository(this)
         petSize = prefs.petSizeDp
+        keepAliveEnabled = prefs.keepAliveEnabled
+        autoEdgeHide = prefs.autoEdgeHide
+        restIntervalMin = prefs.restIntervalMinutes
         aiKind = prefs.aiBridgeKind
         llmBaseUrl = prefs.llmBaseUrl
         llmModel = prefs.llmModel
@@ -1011,6 +1019,93 @@ class MainActivity : ComponentActivity() {
 
                 Spacer(Modifier.height(20.dp))
 
+                // 1.5 后台守护、自动躲边栏与悬浮消息框
+                IosSectionTitle("后台守护与边栏提醒")
+                IosCard {
+                    IosSwitchRow(
+                        title = "一直后台运行",
+                        subtitle = "划掉最近任务 1.2 秒自动复活 + 开机恢复",
+                        checked = keepAliveEnabled,
+                        onCheckedChange = {
+                            keepAliveEnabled = it
+                            prefs.keepAliveEnabled = it
+                            if (!it) PetKeepAlive.cancelRevive(this@MainActivity)
+                        },
+                    )
+                    IosDivider()
+                    IosSwitchRow(
+                        title = "空闲自动躲进边栏",
+                        subtitle = "12 秒无操作自动缩进屏幕边缘，不挡空间",
+                        checked = autoEdgeHide,
+                        onCheckedChange = {
+                            autoEdgeHide = it
+                            prefs.autoEdgeHide = it
+                        },
+                    )
+                    IosDivider()
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = "定时休息提醒（消息框弹窗）",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = IosLabelPrimary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            listOf(0 to "关闭", 30 to "30分钟", 45 to "45分钟", 60 to "60分钟").forEach { (min, label) ->
+                                val selected = restIntervalMin == min
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) IosBlue else IosGroupedBg)
+                                        .clickable {
+                                            restIntervalMin = min
+                                            prefs.restIntervalMinutes = min
+                                        }
+                                        .padding(vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) Color.White else IosLabelPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    IosDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { previewMessageBox() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "立即预览消息框",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = IosBlue,
+                            )
+                            Text(
+                                text = "让红熊猫从边栏探头展示待办与休息提醒消息框",
+                                fontSize = 12.sp,
+                                color = IosLabelSecondary,
+                            )
+                        }
+                        Text(text = "›", fontSize = 18.sp, color = IosBlue)
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+
                 // 2. 权限与保活
                 IosSectionTitle("权限与保活")
                 IosCard {
@@ -1321,13 +1416,30 @@ class MainActivity : ComponentActivity() {
             return
         }
         prefs.hiddenUntilMillis = 0L
+        prefs.petWantedRunning = true
         val intent = Intent(this, PetFloatingService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
         petRunning = true
-        Toast.makeText(this, "红熊猫团团出来啦，点它可以说话", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "红熊猫团团出来啦，空闲会自动躲到边栏", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun previewMessageBox() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "请先开启悬浮窗权限", Toast.LENGTH_LONG).show()
+            openSettingsSafe(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        prefs.hiddenUntilMillis = 0L
+        prefs.petWantedRunning = true
+        val intent = Intent(this, PetFloatingService::class.java)
+            .setAction(PetFloatingService.ACTION_SHOW_DEMO_MESSAGE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        petRunning = true
     }
 
     private fun stopPet() {
+        prefs.petWantedRunning = false
+        PetKeepAlive.cancelRevive(this)
         stopService(Intent(this, PetFloatingService::class.java))
         petRunning = false
         Toast.makeText(this, "红熊猫已休息", Toast.LENGTH_SHORT).show()
@@ -1572,6 +1684,47 @@ private fun IosPermissionRow(
                 Text(text = "去开启", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+@Composable
+private fun IosSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = IosLabelPrimary,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = IosLabelSecondary,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = IosGreen,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = IosSeparator,
+                uncheckedBorderColor = Color.Transparent,
+            ),
+        )
     }
 }
 

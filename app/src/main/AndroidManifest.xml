@@ -49,6 +49,7 @@
         <service
             android:name=".PetFloatingService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -70,6 +71,25 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.qingji.pet.ACTION_STOP_PET" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 划掉最近任务后 1.2 秒自动复活守护接收器 -->
+        <receiver
+            android:name=".PetReviveReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.qingji.pet.ACTION_REVIVE_PET" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 开机或应用更新后自动恢复桌面宠物 -->
+        <receiver
+            android:name=".PetBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

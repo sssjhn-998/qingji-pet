@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "1.0.11",
-  "releaseNotes": "轻记宠物 v1.0.11（全 14 套 Veo 3.1 零重影满编 + 异步零卡顿解码）：1) 全部 14 套动作均已升级为 Google Flow Veo 3.1 首尾帧原生 16fps 绿幕抠像透明序列（每套 127 帧，彻底清除全部旧光流重影）；2) 渲染引擎改为 IO 后台异步解码 + 应用级 LRU 缓存，切换动作主线程 0ms 阻塞、丝滑不卡顿！",
-  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.11/qingji-pet-v1.0.11.apk",
-  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.11/qingji-pet-v1.0.11.apk"
+  "versionCode": 13,
+  "versionName": "1.0.12",
+  "releaseNotes": "轻记宠物 v1.0.12 实用重磅升级：\n1. 一直后台运行守护（参考轻记待办防划掉机制：stopWithTask=false + 划掉最近任务 1.2 秒自动复活 + 开机/更新自动恢复）；\n2. 空闲 12 秒自动躲进左右边栏，不挡屏幕空间，点一下立即丝滑探头；\n3. 全新 Apple 极简悬浮消息框，支持待办提醒（联动提醒待办动画）与定时休息提醒（联动喝水动画，30/45/60分钟可调，支持推迟 10 分钟）；\n4. 完整保留 v1.0.11 全 14 套 Veo 3.1 16fps 电影级循环动画、苹果三导航界面与软件内 OTA 更新。",
+  "apkUrl": "https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.12/qingji-pet-v1.0.12.apk",
+  "chinaMirrorUrl": "https://gh-proxy.com/https://github.com/sssjhn-998/qingji-pet/releases/download/v1.0.12/qingji-pet-v1.0.12.apk"
 }
